@@ -1,5 +1,15 @@
 import { Alert, Platform } from 'react-native';
+import { router } from 'expo-router';
 import { DEVICE_META } from '../theme';
+
+/**
+ * Quay lại màn hình trước; nếu không còn màn hình nào trong lịch sử
+ * (VD: trên web mở thẳng URL hoặc tải lại trang) thì chuyển tới `fallback`.
+ */
+export function goBack(fallback = '/(tabs)') {
+  if (router.canGoBack()) router.back();
+  else router.replace(fallback);
+}
 
 /** Hộp thoại xác nhận chạy được cả trên điện thoại lẫn web */
 export function confirmAction(message, onOk, okText = 'Xóa') {

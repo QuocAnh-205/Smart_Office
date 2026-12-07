@@ -37,7 +37,9 @@ function Compartment({ title, icon, value, min, max, onChange, disabled, tint })
 
 export default function FreezerControl() {
   const { list, device, setSelectedId } = useDeviceOfType('freezer');
-  const { updateDevice, toggleDevice } = useOffice();
+  const { updateDevice, toggleDevice, settings } = useOffice();
+  // Nối mạch thật: trạng thái cửa lấy từ công tắc từ trên mạch, app chỉ hiển thị (bật tay sẽ bị mạch ghi đè)
+  const fromBoard = !settings.mockMode;
   const { fmt } = useTemp();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -96,14 +98,14 @@ export default function FreezerControl() {
       <SectionTitle title="Chế độ hoạt động" />
       <Segmented options={MODES} value={device.mode} color={COLOR} onChange={setMode} />
 
-      <SectionTitle title="Cảm biến cửa (mô phỏng)" />
+      <SectionTitle title={fromBoard ? 'Cảm biến cửa (từ mạch ESP32)' : 'Cảm biến cửa (mô phỏng)'} />
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Icon name="magnet" size={22} color={COLOR} />
           <Text style={{ flex: 1, marginLeft: 12, fontWeight: '600', color: colors.text }}>Cửa tủ đang mở</Text>
-          <Switch value={device.doorOpen} onValueChange={(v) => updateDevice(device.id, { doorOpen: v }, v ? `Cửa ${device.name} mở` : `Cửa ${device.name} đóng`)} trackColor={{ true: colors.danger }} thumbColor="#fff" activeThumbColor="#fff" />
+          <Switch value={!!device.doorOpen} disabled={fromBoard} onValueChange={(v) => updateDevice(device.id, { doorOpen: v }, v ? `Cửa ${device.name} mở` : `Cửa ${device.name} đóng`)} trackColor={{ true: colors.danger }} thumbColor="#fff" activeThumbColor="#fff" />
         </View>
-        <Text style={styles.small}>Công tắc từ (reed switch) gắn ở cửa tủ, báo về ESP32. Mở quá {FREEZER_DOOR_LIMIT_SEC} giây: app gửi cảnh báo nguy hiểm và kêu còi trên mạch.</Text>
+        <Text style={styles.small}>Công tắc từ (reed switch) gắn ở cửa tủ, báo về ESP32. Mở quá {FREEZER_DOOR_LIMIT_SEC} giây: app gửi cảnh báo nguy hiểm và kêu còi trên mạch.{fromBoard ? ' Đang nối mạch: gạt công tắc "Cua tu dong" trên mạch (Wokwi) để đổi trạng thái.' : ''}</Text>
       </Card>
       <Text style={styles.note}>Cảm biến nhiệt DS18B20 chống nước đặt trong từng ngăn · Công suất {device.power} W</Text>
     </Screen>

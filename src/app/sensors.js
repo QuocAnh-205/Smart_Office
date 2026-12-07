@@ -57,7 +57,7 @@ export default function Sensors() {
         value={chart}
         onChange={setChart}
         color={s.color}
-        options={SENSORS.slice(0, 4).map((x) => ({ value: x.key, label: x.label }))}
+        options={SENSORS.map((x) => ({ value: x.key, label: x.label }))}
       />
       <Card style={{ marginTop: 12 }}>
         <Text style={{ fontWeight: '700', color: colors.text, marginBottom: 8 }}>{s.label} ({unitOf(s)}) — {data.length} lần đo gần nhất</Text>

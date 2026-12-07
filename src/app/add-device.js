@@ -1,11 +1,11 @@
 // Thêm thiết bị mới / sửa thiết bị (?id=<deviceId>): loại, tên, phòng, công suất, chân GPIO
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { Button, Card, Chip, Empty, Icon, Input, Screen, SectionTitle } from '../components/ui';
 import { useOffice } from '../context/OfficeContext';
 import { colors, DEVICE_META } from '../theme';
-import { confirmAction } from '../utils/helpers';
+import { confirmAction, goBack } from '../utils/helpers';
 
 const GPIO = ['2', '4', '5', '12', '13', '14', '15', '16', '17', '18', '19', '21', '22', '23', '25', '26', '27', '32', '33'];
 
@@ -42,12 +42,12 @@ export default function AddDevice() {
     const extra = power ? { power: Number(power) } : {};
     const data = { name: name.trim(), roomId: room, pin: Number(pin), ...extra };
     const ok = editing ? editDevice(editing.id, data) : addDevice({ type, ...data });
-    if (ok) router.back();
+    if (ok) goBack('/devices');
     return undefined;
   };
 
   const remove = () => confirmAction(`Xóa thiết bị "${editing.name}"? Lịch hẹn giờ của thiết bị cũng bị xóa.`, () => {
-    if (removeDevice(editing.id)) router.back();
+    if (removeDevice(editing.id)) goBack('/devices');
   });
 
   return (

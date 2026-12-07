@@ -1,12 +1,12 @@
 // Tạo quy tắc tự động: NẾU <điều kiện> THÌ <hành động>. Bộ xử lý trong OfficeContext sẽ thực thi thật.
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { router } from 'expo-router';
 import { Button, Card, Chip, Icon, Input, Screen, SectionTitle } from '../components/ui';
 import { useOffice, useTemp } from '../context/OfficeContext';
 import { colors } from '../theme';
 import { ACTIONS, actionText, TRIGGERS, triggerText, validateCond } from '../utils/automation';
 import { cToF, fToC } from '../utils/time';
+import { goBack } from '../utils/helpers';
 
 const TRIGGER_KEYS = Object.keys(TRIGGERS);
 const ACTION_KEYS = Object.keys(ACTIONS);
@@ -49,7 +49,7 @@ export default function AddAutomation() {
       cond,
       act,
     });
-    if (ok) router.back();
+    if (ok) goBack('/automation');
   };
 
   if (!can('automation.manage')) {

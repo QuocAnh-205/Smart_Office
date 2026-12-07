@@ -690,11 +690,19 @@ export function OfficeProvider({ children }) {
     let brokerUp = false;
     let boardOnline = false;
     let lastBoardMsg = 0;
-    const BOARD_TIMEOUT = 20000; // mạch gửi cảm biến mỗi ~2s; 20s im lặng = coi như mất mạch
+    // Mạch gửi cảm biến mỗi 2 giây THEO GIỜ MÔ PHỎNG. Wokwi thường chỉ chạy 10–30% tốc độ thật
+    // nên ngoài đời là 7–20 giây/lần -> chờ 60 giây im lặng mới coi là mất mạch (tránh báo mất kết nối ảo).
+    const BOARD_TIMEOUT = 60000;
     const refresh = () => { if (!disposed) setConnected(brokerUp && boardOnline); };
     const markBoardAlive = () => {
       lastBoardMsg = Date.now();
-      if (!boardOnline) { boardOnline = true; refresh(); }
+      if (!boardOnline) {
+        boardOnline = true;
+        refresh();
+        // Mạch "sống lại" (sau khi bị coi là mất, hoặc LWT "offline" cũ tới trễ đã cắt ngang lần đồng bộ trước)
+        // -> gửi lại toàn bộ trạng thái để đèn/quạt/cửa trên mạch khớp với app.
+        scheduleSync();
+      }
     };
     // LWT "offline" của broker có thể tới rất trễ (keep-alive 300s) -> tự phát hiện mạch im lặng
     const watchdog = setInterval(() => {
@@ -721,7 +729,10 @@ export function OfficeProvider({ children }) {
         syncTimer = null;
         if (disposed || !client.connected) return;
         while (i < ids.length) {
-          const d = devicesRef.current.find((x) => x.id === ids[i++]);
+          // Lấy id ra TRƯỚC: nếu viết ids[i++] trong callback của find() thì i tăng theo từng phần tử
+          // find() duyệt qua -> chỉ gửi được d1 rồi vượt quá danh sách, các thiết bị khác không được đồng bộ.
+          const id = ids[i++];
+          const d = devicesRef.current.find((x) => x.id === id);
           const body = d ? pickSync(d) : {};
           if (Object.keys(body).length) {
             client.publish(`${base}/cmd/${d.id}`, JSON.stringify(body));
@@ -744,6 +755,11 @@ export function OfficeProvider({ children }) {
         brokerUp = true;
         boardOnline = false; // chờ status/sensors của mạch xác nhận
         refresh();
+        // Xóa lệnh điều khiển bị "retain" còn sót trên broker (do công cụ test / client khác gửi).
+        // App không bao giờ gửi lệnh retain; nếu còn sót, mỗi lần ESP32 khởi động lại sẽ nhận lại
+        // các lệnh cũ (VD tắt hết đèn, điều hòa) và lệch với trạng thái trong app.
+        // Gói rỗng có cờ retain = xóa; firmware nhận gói rỗng sẽ bỏ qua vì không phải JSON.
+        [...devicesRef.current.map((d) => d.id), 'buzzer'].forEach((id) => client.publish(`${base}/cmd/${id}`, '', true));
         client.subscribe(`${base}/sensors`);
         client.subscribe(`${base}/status`);
         client.subscribe(`${base}/state/#`);

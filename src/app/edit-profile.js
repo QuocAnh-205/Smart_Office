@@ -1,9 +1,9 @@
 // Chỉnh sửa hồ sơ
 import { useState } from 'react';
 import { View } from 'react-native';
-import { router } from 'expo-router';
 import { Avatar, Button, Input, Screen } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
+import { goBack } from '../utils/helpers';
 
 export default function EditProfile() {
   const { user, updateProfile } = useAuth();
@@ -22,7 +22,7 @@ export default function EditProfile() {
     setLoading(true);
     await updateProfile({ name: name.trim(), phone: phone.trim(), department: department.trim() });
     setLoading(false);
-    router.back();
+    goBack('/profile');
   };
 
   return (

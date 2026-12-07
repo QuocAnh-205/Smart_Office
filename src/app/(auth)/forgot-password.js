@@ -7,6 +7,7 @@ import { Button, Card, Input } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme';
 import { isEmail } from '../../utils/validate';
+import { goBack } from '../../utils/helpers';
 
 export default function ForgotPassword() {
   const { emailExists } = useAuth();
@@ -33,7 +34,7 @@ export default function ForgotPassword() {
       <Card style={styles.form}>
         <Input label="Email" icon="email-outline" placeholder="ban@congty.vn" keyboardType="email-address" value={email} onChangeText={setEmail} error={error} />
         <Button title="Gửi mã xác thực" icon="send-outline" onPress={submit} loading={loading} />
-        <Text style={styles.back} onPress={() => router.back()}>← Quay lại đăng nhập</Text>
+        <Text style={styles.back} onPress={() => goBack('/login')}>← Quay lại đăng nhập</Text>
       </Card>
     </ScrollView>
   );
