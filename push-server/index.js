@@ -51,10 +51,11 @@ if (!DRY_RUN) {
     );
     process.exit(1);
   }
-  const admin = require('firebase-admin');
+  // firebase-admin v12+: API dạng module (admin.credential đã bị bỏ từ v14)
+  const { initializeApp, cert } = require('firebase-admin/app');
+  const { getMessaging } = require('firebase-admin/messaging');
   const sa = JSON.parse(fs.readFileSync(cfg.credentials, 'utf8'));
-  admin.initializeApp({ credential: admin.credential.cert(sa) });
-  messaging = admin.messaging();
+  messaging = getMessaging(initializeApp({ credential: cert(sa) }));
   log(`Firebase project: ${sa.project_id}`);
 }
 
