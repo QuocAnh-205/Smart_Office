@@ -54,6 +54,8 @@ const WORK_HOURS = { from: 7, to: 18 };       // ngoài giờ này camera cảnh
 // app không tự hiện thông báo hệ thống cho các loại này nữa để không bị trùng.
 // Phải khớp với các loại cảnh báo push-server gửi (push-server/index.js: gas, fire, motion, freezer, offline)
 const RELAY_KINDS = ['motion', 'gas', 'fire', 'freezer', 'offline'];
+const FIRE_TEMP = 45;                         // °C, trùng FIRE_TEMP của firmware và push-server
+const FIRE_CLEAR = 42;                        // hạ dưới mức này mới hết báo cháy (giống firmware)
 const RELAY_GAS_LIMIT = 400;                  // trùng ngưỡng GAS_LIMIT của push-server và firmware
 
 const nowStr = () => hhmm();
@@ -978,6 +980,7 @@ export function OfficeProvider({ children }) {
   const ruleState = useRef({});
   const motionAlertAt = useRef(0);
   const prevMotion = useRef(false);
+  const fireOn = useRef(false);
   useEffect(() => {
     if (!loaded) return;
     automationsRef.current.forEach((a) => {
@@ -1000,6 +1003,16 @@ export function OfficeProvider({ children }) {
         fn.current.notify('danger', 'Phát hiện chuyển động', `Có người trong văn phòng lúc ${hhmm()} (ngoài giờ làm việc). Camera ${cams.map((c) => c.name).join(', ')} đã bắt đầu ghi hình.`, { kind: 'motion' });
         fn.current.log('Phát hiện chuyển động ngoài giờ, bật ghi hình', 'cctv', { id: `motion-${dateKey()}-${hhmm()}`, by: null });
       }
+    }
+
+    // Báo cháy: nhiệt độ >= 45°C (mạch cũng tự kêu còi). Có trễ: < 42°C mới hết, tránh báo liên tục.
+    const t = Number(sensors.temperature);
+    if (!fireOn.current && t >= FIRE_TEMP) {
+      fireOn.current = true;
+      fn.current.notify('danger', 'Nhiệt độ bất thường', `Nhiệt độ văn phòng lên tới ${t}°C (ngưỡng ${FIRE_TEMP}°C), có thể có cháy. Hãy kiểm tra ngay!`, { kind: 'fire' });
+      fn.current.log(`Báo cháy: nhiệt độ ${t}°C`, 'fire', { id: `fire-${dateKey()}-${hhmm()}`, by: null });
+    } else if (fireOn.current && t < FIRE_CLEAR) {
+      fireOn.current = false;
     }
   }, [loaded, sensors]);
 

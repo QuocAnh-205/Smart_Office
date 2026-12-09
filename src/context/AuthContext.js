@@ -17,7 +17,7 @@ const RESET_TTL_MS = 10 * 60000;       // đã qua OTP: có 10 phút để đặ
 // card = UID thẻ RFID dùng để chấm công / mở cửa (trùng với firmware).
 const DEFAULT_USERS = [
   { id: 'u1', name: 'Quản trị viên', email: 'admin@office.vn', phone: '0900000000', password: DEFAULT_PASSWORD, role: ROLES.ADMIN, department: 'Phòng IT', card: '3A:7F:22:91' },
-  { id: 'u2', name: 'Trần Thị Bình', email: 'nhanvien@office.vn', phone: '0900000001', password: DEFAULT_PASSWORD, role: ROLES.STAFF, department: 'Kế toán', card: '9C:12:AB:04' },
+  { id: 'u2', name: 'Nguyễn Quốc Anh', email: 'nhanvien@office.vn', phone: '0900000001', password: DEFAULT_PASSWORD, role: ROLES.STAFF, department: 'Kế toán', card: '9C:12:AB:04' },
   { id: 'u3', name: 'Lê Hoàng Cường', email: 'cuong.le@office.vn', phone: '0900000002', password: DEFAULT_PASSWORD, role: ROLES.STAFF, department: 'Kinh doanh', card: '51:EE:30:7D' },
   { id: 'u4', name: 'Phạm Minh Dũng', email: 'khach@office.vn', phone: '0900000003', password: DEFAULT_PASSWORD, role: ROLES.GUEST, department: 'Đối tác', card: '06:4B:C9:18' },
 ];

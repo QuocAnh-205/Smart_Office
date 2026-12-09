@@ -6,6 +6,7 @@
  * Topic (BASE = smartoffice/so-8f3k2q, phải trùng với app):
  *   BASE/cmd/<id>    app -> ESP32   {"on":true} {"brightness":80} {"speed":2} {"locked":true} {"position":60}
  *   BASE/cmd/buzzer  app -> ESP32   {"on":true,"seconds":5}   (còi báo động)
+ *   Còi cũng tự kêu tại mạch (không cần app): gas > 400 ppm hoặc nhiệt độ >= 45°C (nghi cháy)
  *   BASE/sensors     ESP32 -> app   {"temperature","humidity","gas","light","co2","motion","fridgeOpen"}
  *   BASE/state/<id>  ESP32 -> app   trạng thái do mạch tự đổi: {"locked":false} (quẹt thẻ), {"doorOpen":true} (cửa tủ)
  *   BASE/rfid        ESP32 -> app   {"uid":"3A:7F:22:91","granted":true}
@@ -41,13 +42,18 @@ const String BASE = "smartoffice/so-8f3k2q";
 #define RFID_BTN    32   // Nút giả lập quẹt thẻ RFID
 #define FRIDGE_SW   39   // (VN) Công tắc gạt giả lập reed switch cửa tủ đông
 
+// ====== NGƯỠNG BÁO ĐỘNG TẠI CHỖ (trùng app và push-server) ======
+const int   GAS_LIMIT = 400;     // ppm
+const float FIRE_TEMP = 45.0;    // °C: nhiệt độ từ mức này coi như có cháy
+const float FIRE_CLEAR = 42.0;   // °C: hạ xuống dưới mức này mới hết báo cháy (tránh còi bật tắt liên tục)
+
 // ====== THẺ RFID ======
 // allowed = true: mạch tự mở cửa ngay (Quản trị viên, Nhân viên - chạy được cả khi mất mạng).
 // allowed = false: chỉ báo lên app; app quyết định (thẻ Khách giới hạn 08:00-18:00, thẻ lạ bị từ chối).
 struct Card { const char* uid; const char* name; bool allowed; };
 Card cards[] = {
   { "3A:7F:22:91", "Quan tri vien", true },
-  { "9C:12:AB:04", "Tran Thi Binh", true },
+  { "9C:12:AB:04", "Nguyen Quoc Anh", true },
   { "51:EE:30:7D", "Le Hoang Cuong", true },
   { "06:4B:C9:18", "Pham Minh Dung", false },  // Khách
   { "DE:AD:BE:EF", "The la",        false },
@@ -70,9 +76,9 @@ struct Device {
 
 Device devices[] = {
   { "d1",  "Den tran",     DIMMER,     16, true,  80 },
-  { "d2",  "Den ban",      ONOFF,      17, false, 0  },
-  { "d3",  "Den phong hop",ONOFF,      18, true,  0  },
-  { "d4",  "Den sanh",     ONOFF,      19, true,  0  },
+  { "d2",  "Den ban",      DIMMER,     17, false, 60 },
+  { "d3",  "Den phong hop",DIMMER,     18, true,  100 },
+  { "d4",  "Den sanh",     DIMMER,     19, true,  70 },
   { "d5",  "Quat tran",    FAN,         2, true,  2  },
   { "d6",  "Quat dung",    FAN,         5, false, 1  },
   { "d7",  "Dieu hoa hop", ONOFF,      23, false, 0  },
@@ -95,16 +101,18 @@ Servo doorServo, curtainServo;
 // còi đổi tần số kéo theo cả quạt). Vì vậy TẤT CẢ PWM đều đi qua ESP32PWM của ESP32Servo,
 // cấp phát timer tường minh, mỗi nhóm tần số một timer riêng:
 //   - 50 Hz   : servo cửa (13) + servo rèm (14)
-//   - 5 kHz   : đèn dimmer d1 (16), quạt d5 (2), quạt d6 (5)
+//   - 5 kHz   : 4 đèn d1-d4 (16,17,18,19) + 2 quạt d5 (2), d6 (5). Mỗi timer LEDC nuôi tối đa 4 kênh
+//               nên nhóm 6 kênh này chiếm 2 timer (cùng 5 kHz)
 //   - còi (15): timer riêng vì tần số thay đổi liên tục (1000/1200/2000 Hz)
 const int PWM_FREQ = 5000;
 const int PWM_BITS = 8;     // duty 0-255
 const int BUZ_BITS = 10;
 const int BUZ_IDLE_HZ = 3000;  // tần số khởi tạo, khác mọi nhóm khác để còi luôn có timer riêng
-ESP32PWM pwmOut[3];          // d1, d5, d6
+const int PWM_COUNT = 6;
+ESP32PWM pwmOut[PWM_COUNT];  // d1-d4 (đèn chỉnh độ sáng), d5, d6 (quạt)
 ESP32PWM buzzer;
 ESP32PWM* pwmFor(int pin) {
-  for (int i = 0; i < 3; i++) if (pwmOut[i].attached() && pwmOut[i].getPin() == pin) return &pwmOut[i];
+  for (int i = 0; i < PWM_COUNT; i++) if (pwmOut[i].attached() && pwmOut[i].getPin() == pin) return &pwmOut[i];
   return nullptr;
 }
 void pwmWrite(int pin, int duty) {
@@ -123,6 +131,7 @@ float temp = 0, hum = 0;
 int gas = 0, lux = 0, co2 = 400;
 bool motion = false;
 bool fridgeOpen = false;
+bool fireAlarm = false;     // đang báo cháy (nhiệt độ vượt FIRE_TEMP)
 String line1Old, line2Old;  // nội dung LCD đang hiển thị
 
 // ---------- Điều khiển phần cứng ----------
@@ -378,12 +387,22 @@ void readSensors() {
   }
   lux = constrain(lux, 0, 100000);
   motion = digitalRead(PIR_PIN) == HIGH;
+
+  // Báo cháy có trễ (hysteresis): >= 45°C bật, < 42°C mới tắt
+  if (!fireAlarm && temp >= FIRE_TEMP) {
+    fireAlarm = true;
+    Serial.printf("[SENSOR] Nhiet do %.1fC >= %.0fC -> BAO CHAY\n", temp, FIRE_TEMP);
+    showMsg("!! BAO CHAY !!");
+  } else if (fireAlarm && temp < FIRE_CLEAR) {
+    fireAlarm = false;
+    Serial.println("[SENSOR] Nhiet do da ha, het bao chay");
+  }
 }
 
-// Còi: báo động gas tại chỗ (không cần app) hoặc theo lệnh app; báo động ưu tiên hơn tiếng bíp
+// Còi: báo động gas / cháy tại chỗ (không cần app) hoặc theo lệnh app; báo động ưu tiên hơn tiếng bíp
 void updateBuzzer() {
   unsigned long now = millis();
-  bool alarm = gas > 400 || (long)(buzzerUntil - now) > 0;
+  bool alarm = gas > GAS_LIMIT || fireAlarm || (long)(buzzerUntil - now) > 0;
   bool beeping = (long)(beepUntil - now) > 0;
   buzzerTone(alarm ? 1000 : beeping ? beepHz : 0);
 }
@@ -408,7 +427,10 @@ void drawLcd() {
   snprintf(l1, sizeof(l1), "%.1fC %d%% G%-4d", temp, (int)hum, gas);
   String line1 = String(l1);
   while (line1.length() < 16) line1 += ' ';
-  String line2 = (millis() - lastMsgAt < 4000 && lastMsg.length()) ? lastMsg : String(motion ? "Co nguoi - OK" : "MQTT: OK");
+  String line2 = fireAlarm ? String("!! BAO CHAY !!")
+               : gas > GAS_LIMIT ? String("!! RO RI GAS !!")
+               : (millis() - lastMsgAt < 4000 && lastMsg.length()) ? lastMsg
+               : String(motion ? "Co nguoi - OK" : "MQTT: OK");
   line2 = line2.substring(0, 16);
   while (line2.length() < 16) line2 += ' ';
   if (line1 != line1Old) { lcd.setCursor(0, 0); lcd.print(line1); line1Old = line1; }
@@ -440,7 +462,7 @@ void setup() {
   for (int i = 0; i < N; i++) {
     Device& d = devices[i];
     if (d.kind == DIMMER || d.kind == FAN) {
-      if (k < 3) pwmOut[k++].attachPin(d.pin, PWM_FREQ, PWM_BITS);
+      if (k < PWM_COUNT) pwmOut[k++].attachPin(d.pin, PWM_FREQ, PWM_BITS);
     } else if (d.kind != LOCK_SERVO && d.kind != CURTAIN) {
       pinMode(d.pin, OUTPUT);
     }
