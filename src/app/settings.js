@@ -7,9 +7,18 @@ import { useAuth } from '../context/AuthContext';
 import { useOffice } from '../context/OfficeContext';
 import { colors } from '../theme';
 import { confirmAction, showMessage } from '../utils/helpers';
+import { OFFICE_ID } from '../services/cloud';
+
+const CLOUD = {
+  off: { icon: 'cloud-off-outline', color: colors.muted, text: 'Chưa cấu hình Firebase · dữ liệu chỉ lưu trên máy này' },
+  connecting: { icon: 'cloud-sync-outline', color: colors.warning, text: 'Đang kết nối Firestore... (dữ liệu vẫn lưu trên máy)' },
+  online: { icon: 'cloud-check-outline', color: colors.success, text: `Đang đồng bộ realtime · văn phòng ${OFFICE_ID}` },
+  error: { icon: 'cloud-alert-outline', color: colors.danger, text: 'Lỗi Firestore (kiểm tra mạng / Security Rules) · đang dùng dữ liệu trên máy' },
+};
 
 export default function Settings() {
-  const { settings, updateSettings, resetData, can, log } = useOffice();
+  const { settings, updateSettings, resetData, can, log, cloudStatus } = useOffice();
+  const cloud = CLOUD[cloudStatus] || CLOUD.off;
   const admin = can('system.manage');
   const [pin, setPin] = useState('');
   const { user, bioAccount, biometricStatus, enableBiometric, disableBiometric } = useAuth();
@@ -55,6 +64,7 @@ export default function Settings() {
       {group('KẾT NỐI')}
       <Card style={{ paddingVertical: 0 }}>
         <ListItem icon="lan-connect" iconColor={colors.success} title="Kết nối ESP32" subtitle={conn} onPress={() => router.push('/connection')} />
+        <ListItem icon={cloud.icon} iconColor={cloud.color} title="Đồng bộ đa máy (Cloud Firestore)" subtitle={cloud.text} right={null} />
         <SwitchRow icon="refresh-auto" title="Tự động cập nhật cảm biến" subtitle="Mỗi 5 giây (chế độ mô phỏng / Wi-Fi LAN)" value={settings.autoRefresh} onValueChange={(v) => updateSettings({ autoRefresh: v })} last />
       </Card>
 

@@ -5,8 +5,11 @@ import {
   AUTOMATIONS, DEVICES, makeAttendance, makeBookings, makeNotifications, ROOMS, SCENES, SCHEDULES,
 } from '../data/mock';
 import { fetchEvents, fetchSensors, fetchStatus, sendDeviceCommand, simulateSensors } from '../services/api';
-import { initLocalNotifications, pushLocal, vibrateAlert } from '../services/localNotify';
+import { initLocalNotifications, onNotificationTap, pushLocal, vibrateAlert } from '../services/localNotify';
 import { createMqttClient } from '../services/mqtt';
+import { cloudEnabled, getCloudStatus, onCloudStatus, useCloudBlob, useCloudList } from '../services/cloud';
+import { getFcmToken, getInstallId, remotePushSupported } from '../services/pushRemote';
+import { router } from 'expo-router';
 import { DEVICE_META } from '../theme';
 import { ACTIONS, actionText, migrateRule, sensorMatches, triggerText } from '../utils/automation';
 import { showMessage } from '../utils/helpers';
@@ -47,8 +50,21 @@ const RULE_COOLDOWN_MS = 60000;
 const PIN_MAX_FAIL = 3;
 const PIN_LOCK_MS = 30000;
 const WORK_HOURS = { from: 7, to: 18 };       // ngoài giờ này camera cảnh báo chuyển động
+// Cảnh báo push-server (Firebase) cũng gửi. Khi app chạy nền và đã đăng ký FCM,
+// app không tự hiện thông báo hệ thống cho các loại này nữa để không bị trùng.
+// Phải khớp với các loại cảnh báo push-server gửi (push-server/index.js: gas, fire, motion, freezer, offline)
+const RELAY_KINDS = ['motion', 'gas', 'fire', 'freezer', 'offline'];
+const RELAY_GAS_LIMIT = 400;                  // trùng ngưỡng GAS_LIMIT của push-server và firmware
 
 const nowStr = () => hhmm();
+
+/** Được hủy lịch họp không: Quản trị viên, hoặc chính người đặt (so theo mã tài khoản hostId) */
+export function canCancelBooking(u, b) {
+  if (!u || !b) return false;
+  if (check(u, 'meeting.cancelAny').ok) return true;
+  // Lịch cũ tạo trước khi có hostId: so theo tên như trước
+  return b.hostId ? b.hostId === u.id : b.host === u.name;
+}
 
 export function OfficeProvider({ children }) {
   const { user, users } = useAuth();
@@ -76,6 +92,10 @@ export function OfficeProvider({ children }) {
 
   // Bản sao mới nhất của state cho các bộ hẹn giờ / MQTT callback (tránh closure cũ)
   const mqttRef = useRef(null);
+  // Push Firebase: mã cài đặt (tên topic đăng ký token) và token đã gửi lên broker trong phiên MQTT này chưa
+  const installIdRef = useRef(null);
+  const pushReadyRef = useRef(false);
+  const relayOnlineRef = useRef(false); // push-server đang chạy (topic BASE/push/server)
   const settingsRef = useRef(settings);
   const devicesRef = useRef(devices);
   const roomsRef = useRef(rooms);
@@ -107,6 +127,7 @@ export function OfficeProvider({ children }) {
   useEffect(() => {
     (async () => {
       try {
+        if (remotePushSupported()) installIdRef.current = await getInstallId();
         const raw = await AsyncStorage.getItem(STORE_KEY);
         if (raw) {
           const s = JSON.parse(raw);
@@ -147,11 +168,15 @@ export function OfficeProvider({ children }) {
   }, [loaded, settings.pushNotify]);
 
   // ---- Lịch sử thao tác & thông báo ----
-  const log = useCallback((text, icon = 'information-outline') => {
+  // opts.id: mã cố định cho sự kiện do mạch / bộ hẹn giờ sinh ra. Khi đồng bộ Firestore, 2 máy cùng ghi
+  // một sự kiện (VD cùng nhận một lần quẹt thẻ) sẽ trùng mã -> chỉ còn 1 dòng lịch sử.
+  const log = useCallback((text, icon = 'information-outline', opts = {}) => {
     const u = userRef.current;
-    setHistory((h) => [{
-      id: String(Date.now() + Math.random()), text, icon, time: nowStr(), date: new Date().toLocaleDateString('vi-VN'), by: u?.name,
-    }, ...h].slice(0, 200));
+    const ts = Date.now();
+    const id = opts.id || `${ts.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    setHistory((h) => (h.some((x) => x.id === id) ? h : [{
+      id, ts, text, icon, time: nowStr(), date: new Date().toLocaleDateString('vi-VN'), by: opts.by === undefined ? u?.name : opts.by,
+    }, ...h].slice(0, 200)));
   }, []);
 
   /**
@@ -160,13 +185,14 @@ export function OfficeProvider({ children }) {
    *  - app chạy nền (điện thoại): hiện thông báo hệ thống
    * "Âm thanh cảnh báo": rung + chuông với cảnh báo nguy hiểm.
    */
-  const notify = useCallback((type, title, message) => {
-    const n = { id: String(Date.now() + Math.random()), type, title, message, ts: Date.now(), read: false };
+  const notify = useCallback((type, title, message, { kind } = {}) => {
+    const n = { id: String(Date.now() + Math.random()), type, title, message, ts: Date.now(), read: false, kind };
     setNotifications((list) => [n, ...list].slice(0, 100));
     const st = settingsRef.current;
     if (st.pushNotify) {
       if (AppState.currentState === 'active' || Platform.OS === 'web') setToast(n);
-      else pushLocal(title, message, { sound: st.sound });
+      // Chạy nền: loại cảnh báo push-server đã gửi qua Firebase thì không hiện thêm lần nữa
+      else if (!(pushReadyRef.current && relayOnlineRef.current && RELAY_KINDS.includes(kind))) pushLocal(title, message, { sound: st.sound });
     }
     if (st.sound && type === 'danger') vibrateAlert();
   }, []);
@@ -409,7 +435,9 @@ export function OfficeProvider({ children }) {
 
   // ---- Ngữ cảnh (scene) ----
   const doRunScene = useCallback((scene, unlockIds = []) => {
-    scene.actions.forEach(({ type, ...patch }) => {
+    scene.actions.forEach(({ type, ...raw }) => {
+      // Ngữ cảnh cũ lưu "mở rèm" chỉ có position: bổ sung on: true để servo trên mạch thật sự quay
+      const patch = type === 'curtain' && raw.position > 0 && raw.on === undefined ? { ...raw, on: true } : raw;
       devicesRef.current.filter((d) => d.type === type).forEach((d) => {
         if (type === 'door' && patch.locked === false) {
           if (unlockIds.includes(d.id)) applyPatch(d.id, patch);
@@ -460,6 +488,7 @@ export function OfficeProvider({ children }) {
     const t = Date.now();
     if (t - (lastFire.current[rule.id] || 0) < RULE_COOLDOWN_MS) return;
     lastFire.current[rule.id] = t;
+    const logId = { id: `rule-${rule.id}-${dateKey()}-${hhmm()}`, by: null };
     const unit = settingsRef.current.tempUnit;
     const cond = triggerText(rule.cond, unit);
     const markRun = () => setAutomations((list) => list.map((x) => (x.id === rule.id ? { ...x, lastRun: t } : x)));
@@ -467,8 +496,9 @@ export function OfficeProvider({ children }) {
     if (rule.act.key === 'alarm') {
       soundAlarm(10);
       markRun();
-      log(`Quy tắc "${rule.name}": bật còi báo động`, 'alarm-light-outline');
-      notify('danger', rule.name, `${cond}. Đã bật còi báo động, hãy kiểm tra ngay!`);
+      log(`Quy tắc "${rule.name}": bật còi báo động`, 'alarm-light-outline', logId);
+      const kind = rule.cond.key === 'gas' && Number(rule.cond.value) >= RELAY_GAS_LIMIT ? 'gas' : undefined;
+      notify('danger', rule.name, `${cond}. Đã bật còi báo động, hãy kiểm tra ngay!`, { kind });
       return;
     }
     const def = ACTIONS[rule.act.key];
@@ -479,7 +509,7 @@ export function OfficeProvider({ children }) {
     changed.forEach((d) => applyPatch(d.id, def.patch));
     markRun();
     const what = `${actionText(rule.act, roomsRef.current)}: ${changed.map((d) => d.name).join(', ')}`;
-    log(`Quy tắc "${rule.name}" → ${what}`, 'robot-outline');
+    log(`Quy tắc "${rule.name}" → ${what}`, 'robot-outline', logId);
     notify(rule.cond.key === 'time' ? 'info' : 'warning', rule.name, `NẾU ${cond} → ${what}.`);
   }, [applyPatch, soundAlarm, log, notify]);
 
@@ -487,9 +517,10 @@ export function OfficeProvider({ children }) {
   const relockTimer = useRef(null);
   const unlockMainDoorBriefly = useCallback(() => {
     if (!devicesRef.current.some((d) => d.id === MAIN_DOOR_ID)) return;
-    applyPatch(MAIN_DOOR_ID, { locked: false });
+    // relockAt được lưu lại: app bị tắt / tải lại trước khi hết giờ thì bộ đếm vẫn khóa bù (xem bộ đếm thời gian bên dưới)
+    applyPatch(MAIN_DOOR_ID, { locked: false, relockAt: Date.now() + RFID_UNLOCK_SEC * 1000 });
     clearTimeout(relockTimer.current);
-    relockTimer.current = setTimeout(() => applyPatch(MAIN_DOOR_ID, { locked: true }), RFID_UNLOCK_SEC * 1000);
+    relockTimer.current = setTimeout(() => applyPatch(MAIN_DOOR_ID, { locked: true, relockAt: null }), RFID_UNLOCK_SEC * 1000);
   }, [applyPatch]);
 
   /**
@@ -513,7 +544,8 @@ export function OfficeProvider({ children }) {
     if (!rec) {
       const n = new Date();
       const late = n.getHours() > 8 || (n.getHours() === 8 && n.getMinutes() > 5);
-      next = [...attendanceRef.current, { id: 'at' + Date.now(), date: today, userId: u.id, checkIn: t, checkOut: null, status: late ? 'late' : 'ontime' }];
+      // Mã cố định theo ngày + người: 2 máy cùng nhận lần quẹt thẻ này sẽ ghi vào CÙNG một bản ghi trên Firestore
+      next = [...attendanceRef.current, { id: `at-${today}-${u.id}`, date: today, userId: u.id, checkIn: t, checkOut: null, status: late ? 'late' : 'ontime' }];
     } else {
       next = attendanceRef.current.map((r) => (r === rec ? { ...r, checkOut: t } : r));
     }
@@ -526,8 +558,9 @@ export function OfficeProvider({ children }) {
     // rồi mới gửi lệnh mở xuống mạch. Nếu mạch đã mở mà app không cho phép -> khóa lại ngay.
     let opened = granted;
     if (!granted && perm.ok) { unlockMainDoorBriefly(); opened = true; }
-    if (granted && !perm.ok) { clearTimeout(relockTimer.current); applyPatch(MAIN_DOOR_ID, { locked: true }); opened = false; }
-    log(`${u.name} quẹt thẻ ${uid} (${kind.toLowerCase()})${opened ? ' · mở cửa chính' : ''}`, 'card-account-details-outline');
+    if (granted && !perm.ok) { clearTimeout(relockTimer.current); applyPatch(MAIN_DOOR_ID, { locked: true, relockAt: null }); opened = false; }
+    log(`${u.name} quẹt thẻ ${uid} (${kind.toLowerCase()})${opened ? ' · mở cửa chính' : ''}`, 'card-account-details-outline',
+      { id: `rfid-${today}-${t}-${uid}-${kind}`, by: u.name });
     notify(opened ? 'success' : 'warning', `Chấm công: ${kind}`, opened
       ? `${u.name} quẹt thẻ lúc ${t}, cửa chính mở ${RFID_UNLOCK_SEC} giây.`
       : `${u.name} quẹt thẻ lúc ${t} nhưng không được mở cửa: ${perm.reason}`);
@@ -539,13 +572,15 @@ export function OfficeProvider({ children }) {
     const today = dateKey();
     setAttendance((list) => (list.some((r) => r.userId === userId && r.date === today)
       ? list.map((r) => (r.userId === userId && r.date === today ? { ...r, ...patch } : r))
-      : [...list, { id: 'at' + Date.now(), date: today, userId, checkIn: null, checkOut: null, status: 'ontime', ...patch }]));
+      : [...list, { id: `at-${today}-${userId}`, date: today, userId, checkIn: null, checkOut: null, status: 'ontime', ...patch }]));
   }, [allow]);
 
   // ---- Đặt phòng họp ----
   const addBooking = useCallback((b) => {
     if (!allow('meeting.book')) return false;
-    setBookings((list) => [...list, { id: 'b' + Date.now(), host: userRef.current?.name, ...b }]);
+    const u = userRef.current;
+    // hostId: kiểm tra quyền hủy theo mã tài khoản, không theo tên (2 người có thể trùng tên, tên có thể đổi)
+    setBookings((list) => [...list, { id: 'b' + Date.now(), ...b, host: u?.name, hostId: u?.id }]);
     const room = roomsRef.current.find((r) => r.id === b.roomId);
     log(`Đặt ${room?.name} ngày ${b.date} lúc ${b.start}`, 'calendar-check');
     return true;
@@ -554,8 +589,8 @@ export function OfficeProvider({ children }) {
   const removeBooking = useCallback((id) => {
     const b = bookingsRef.current.find((x) => x.id === id);
     const u = userRef.current;
-    if (b && b.host !== u?.name && !check(u, 'system.manage').ok) {
-      deny('Chỉ người đặt hoặc Quản trị viên được hủy lịch họp này.');
+    if (b && !canCancelBooking(u, b)) {
+      deny(check(u, 'meeting.cancelAny').reason || 'Chỉ người đặt hoặc Quản trị viên được hủy lịch họp này.');
       return false;
     }
     setBookings((list) => list.filter((x) => x.id !== id));
@@ -566,7 +601,101 @@ export function OfficeProvider({ children }) {
   // ---- Thông báo ----
   const markAllRead = useCallback(() => setNotifications((n) => n.map((x) => ({ ...x, read: true }))), []);
   const markRead = useCallback((id) => setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x))), []);
-  const clearNotifications = useCallback(() => setNotifications([]), []);
+  /** Xóa toàn bộ thông báo: tài khoản Khách không được xóa (tránh xóa dấu vết cảnh báo an ninh) */
+  const clearNotifications = useCallback(() => {
+    if (!allow('notification.clear')) return false;
+    setNotifications([]);
+    log('Xóa toàn bộ thông báo', 'bell-remove-outline');
+    return true;
+  }, [allow, log]);
+
+  // ---- Push Firebase (FCM) qua push-server, xem docs/FIREBASE.md ----
+  /** Gửi FCM token của máy lên broker (retain) hoặc xóa khi tắt "Thông báo đẩy" / đăng xuất */
+  const registerPushRef = useRef(null);
+  const registerPush = useCallback(async () => {
+    const c = mqttRef.current;
+    const iid = installIdRef.current;
+    if (!c?.connected || !iid) return;
+    const st = settingsRef.current;
+    const topic = `${st.mqttTopic.replace(/\/$/, '')}/push/${iid}/token`;
+    const u = userRef.current;
+    if (!st.pushNotify || !u) {
+      pushReadyRef.current = false;
+      c.publish(topic, '', true); // gói rỗng có retain = xóa đăng ký
+      return;
+    }
+    if (!(await initLocalNotifications())) return; // chưa được cấp quyền thông báo
+    const token = await getFcmToken();
+    if (!token || mqttRef.current !== c || !c.connected) return;
+    c.publish(topic, JSON.stringify({ token, user: u.name, ts: Date.now() }), true);
+    pushReadyRef.current = true;
+  }, []);
+  useEffect(() => { registerPushRef.current = registerPush; }, [registerPush]);
+  useEffect(() => {
+    if (loaded) registerPush();
+  }, [loaded, settings.pushNotify, user?.id, registerPush]);
+
+  // Đăng xuất -> báo push-server máy này đã "0" (không còn ai dùng app) ngay lập tức, thay vì đợi app bị tắt;
+  // đăng nhập lại -> báo lại trạng thái thật của app.
+  useEffect(() => {
+    const c = mqttRef.current;
+    const iid = installIdRef.current;
+    if (!loaded || !c?.connected || !iid) return;
+    const online = user && AppState.currentState === 'active' ? '1' : '0';
+    c.publish(`${settingsRef.current.mqttTopic.replace(/\/$/, '')}/push/${iid}/online`, online, true);
+  }, [loaded, user]);
+
+  // Báo cho push-server biết app đang mở ("1") hay đã chạy nền ("0")
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      const c = mqttRef.current;
+      const iid = installIdRef.current;
+      if (!c?.connected || !iid || (s !== 'active' && s !== 'background')) return;
+      // Đã đăng xuất thì luôn là "0"
+      c.publish(`${settingsRef.current.mqttTopic.replace(/\/$/, '')}/push/${iid}/online`, s === 'active' && userRef.current ? '1' : '0', true);
+    });
+    return () => sub.remove();
+  }, []);
+
+  /**
+   * Thêm vào trung tâm thông báo các cảnh báo push-server đã gửi (topic BASE/alerts, retain)
+   * mà app chưa có, VD lúc app đang tắt. relaySeen = mốc thời gian đã nhập tới, lưu lại để
+   * xóa thông báo rồi mở lại app không bị nhập lại.
+   */
+  const relaySeenRef = useRef(null);
+  const mergeRelayAlerts = useCallback(async (alerts) => {
+    if (!Array.isArray(alerts)) return;
+    if (relaySeenRef.current === null) {
+      const saved = await AsyncStorage.getItem('@so_relay_seen').catch(() => null);
+      // Lần đầu dùng: không nhập các cảnh báo cũ từ trước khi cài app
+      relaySeenRef.current = saved ? Number(saved) || 0 : Date.now();
+      if (!saved) AsyncStorage.setItem('@so_relay_seen', String(relaySeenRef.current)).catch(() => {});
+    }
+    const seen = relaySeenRef.current;
+    const fresh = alerts.filter((a) => a && a.id && typeof a.ts === 'number' && a.ts > seen);
+    if (!fresh.length) return;
+    relaySeenRef.current = Math.max(...fresh.map((a) => a.ts));
+    AsyncStorage.setItem('@so_relay_seen', String(relaySeenRef.current)).catch(() => {});
+    setNotifications((list) => {
+      const add = fresh
+        // App đang chạy cũng đã tự tạo cảnh báo cùng loại trong khoảng ±3 phút thì bỏ qua
+        .filter((a) => !list.some((n) => n.id === `r:${a.id}` || (n.kind && n.kind === a.kind && Math.abs(n.ts - a.ts) < 180000)))
+        .map((a) => ({ id: `r:${a.id}`, type: a.type || 'warning', title: a.title, message: a.message, ts: a.ts, read: false, kind: a.kind }));
+      return add.length ? [...add, ...list].sort((x, y) => (y.ts || 0) - (x.ts || 0)).slice(0, 100) : list;
+    });
+  }, []);
+
+  // Chạm vào thông báo hệ thống -> mở tab Thông báo (chờ đăng nhập xong nếu app vừa được mở)
+  const [openNotif, setOpenNotif] = useState(false);
+  useEffect(() => onNotificationTap(() => setOpenNotif(true)), []);
+  useEffect(() => {
+    if (!openNotif || !loaded || !user) return undefined;
+    const t = setTimeout(() => {
+      setOpenNotif(false);
+      try { router.navigate('/notifications'); } catch { /* router chưa sẵn sàng */ }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [openNotif, loaded, user]);
   const dismissToast = useCallback(() => setToast(null), []);
 
   // ---- Cài đặt ----
@@ -601,7 +730,7 @@ export function OfficeProvider({ children }) {
   // Các hàm mới nhất cho bộ hẹn giờ / MQTT (tránh phải khởi động lại interval mỗi lần render)
   const fn = useRef({});
   useEffect(() => {
-    fn.current = { applyPatch, notify, log, fireRule, handleRfid, soundAlarm, ingestSensors };
+    fn.current = { applyPatch, notify, log, fireRule, handleRfid, soundAlarm, ingestSensors, mergeRelayAlerts };
   });
 
   // ---- Cảm biến: đọc từ ESP32 (HTTP) hoặc mô phỏng mỗi 5 giây ----
@@ -690,11 +819,19 @@ export function OfficeProvider({ children }) {
     let brokerUp = false;
     let boardOnline = false;
     let lastBoardMsg = 0;
-    const BOARD_TIMEOUT = 20000; // mạch gửi cảm biến mỗi ~2s; 20s im lặng = coi như mất mạch
+    // Mạch gửi cảm biến mỗi 2 giây THEO GIỜ MÔ PHỎNG. Wokwi thường chỉ chạy 10–30% tốc độ thật
+    // nên ngoài đời là 7–20 giây/lần -> chờ 60 giây im lặng mới coi là mất mạch (tránh báo mất kết nối ảo).
+    const BOARD_TIMEOUT = 60000;
     const refresh = () => { if (!disposed) setConnected(brokerUp && boardOnline); };
     const markBoardAlive = () => {
       lastBoardMsg = Date.now();
-      if (!boardOnline) { boardOnline = true; refresh(); }
+      if (!boardOnline) {
+        boardOnline = true;
+        refresh();
+        // Mạch "sống lại" (sau khi bị coi là mất, hoặc LWT "offline" cũ tới trễ đã cắt ngang lần đồng bộ trước)
+        // -> gửi lại toàn bộ trạng thái để đèn/quạt/cửa trên mạch khớp với app.
+        scheduleSync();
+      }
     };
     // LWT "offline" của broker có thể tới rất trễ (keep-alive 300s) -> tự phát hiện mạch im lặng
     const watchdog = setInterval(() => {
@@ -721,7 +858,10 @@ export function OfficeProvider({ children }) {
         syncTimer = null;
         if (disposed || !client.connected) return;
         while (i < ids.length) {
-          const d = devicesRef.current.find((x) => x.id === ids[i++]);
+          // Lấy id ra TRƯỚC: nếu viết ids[i++] trong callback của find() thì i tăng theo từng phần tử
+          // find() duyệt qua -> chỉ gửi được d1 rồi vượt quá danh sách, các thiết bị khác không được đồng bộ.
+          const id = ids[i++];
+          const d = devicesRef.current.find((x) => x.id === id);
           const body = d ? pickSync(d) : {};
           if (Object.keys(body).length) {
             client.publish(`${base}/cmd/${d.id}`, JSON.stringify(body));
@@ -737,13 +877,33 @@ export function OfficeProvider({ children }) {
       syncDebounce = setTimeout(() => { syncDebounce = null; runSync(); }, SYNC_DEBOUNCE);
     };
 
+    // Push Firebase: BASE/push/<mã cài đặt>/online = "1" khi app đang mở, "0" khi chạy nền / bị tắt.
+    // push-server chỉ gửi FCM tới máy đang "0", máy đang mở app đã tự hiện banner rồi.
+    const iid = remotePushSupported() ? installIdRef.current : null;
+    const onlineTopic = iid ? `${base}/push/${iid}/online` : null;
+
     const client = createMqttClient({
       url: settings.mqttUrl,
       clientId: `so-app-${Math.random().toString(16).slice(2, 10)}`,
+      // App bị tắt hẳn / mất mạng -> broker tự đánh dấu "0" để push-server gửi FCM thay app
+      will: onlineTopic ? { topic: onlineTopic, message: '0', retain: true } : undefined,
       onConnect: () => {
         brokerUp = true;
         boardOnline = false; // chờ status/sensors của mạch xác nhận
+        pushReadyRef.current = false;
+        relayOnlineRef.current = false;
         refresh();
+        if (onlineTopic) {
+          client.publish(onlineTopic, AppState.currentState === 'active' && userRef.current ? '1' : '0', true);
+          registerPushRef.current?.();
+        }
+        client.subscribe(`${base}/push/server`);
+        client.subscribe(`${base}/alerts`);
+        // Xóa lệnh điều khiển bị "retain" còn sót trên broker (do công cụ test / client khác gửi).
+        // App không bao giờ gửi lệnh retain; nếu còn sót, mỗi lần ESP32 khởi động lại sẽ nhận lại
+        // các lệnh cũ (VD tắt hết đèn, điều hòa) và lệch với trạng thái trong app.
+        // Gói rỗng có cờ retain = xóa; firmware nhận gói rỗng sẽ bỏ qua vì không phải JSON.
+        [...devicesRef.current.map((d) => d.id), 'buzzer'].forEach((id) => client.publish(`${base}/cmd/${id}`, '', true));
         client.subscribe(`${base}/sensors`);
         client.subscribe(`${base}/status`);
         client.subscribe(`${base}/state/#`);
@@ -752,6 +912,15 @@ export function OfficeProvider({ children }) {
         // và kích hoạt sync. Mạch offline thì gửi lệnh cũng mất (không retain) -> không cần gửi.
       },
       onMessage: (topic, msg) => {
+        // Tin của push-server, không phải của mạch: không tính là mạch còn sống
+        if (topic === `${base}/push/server`) {
+          relayOnlineRef.current = msg === 'online';
+          return;
+        }
+        if (topic === `${base}/alerts`) {
+          try { fn.current.mergeRelayAlerts(JSON.parse(msg)); } catch { /* bỏ qua gói hỏng / rỗng */ }
+          return;
+        }
         if (topic === `${base}/status`) {
           if (msg.startsWith('online')) {
             setBoardInfo(msg.slice(7) || 'ESP32');
@@ -785,6 +954,8 @@ export function OfficeProvider({ children }) {
       onClose: () => {
         brokerUp = false;
         boardOnline = false;
+        pushReadyRef.current = false;
+        relayOnlineRef.current = false;
         stopSync();
         refresh();
       },
@@ -794,6 +965,10 @@ export function OfficeProvider({ children }) {
       disposed = true;
       stopSync();
       clearInterval(watchdog);
+      pushReadyRef.current = false;
+      relayOnlineRef.current = false;
+      // Ngắt chủ động thì broker không gửi di chúc -> tự báo "0"
+      if (onlineTopic && client.connected) client.publish(onlineTopic, '0', true);
       client.end();
       mqttRef.current = null;
     };
@@ -822,8 +997,8 @@ export function OfficeProvider({ children }) {
       if (cams.length) {
         motionAlertAt.current = Date.now();
         cams.forEach((c) => !c.recording && fn.current.applyPatch(c.id, { recording: true }));
-        fn.current.notify('danger', 'Phát hiện chuyển động', `Có người trong văn phòng lúc ${hhmm()} (ngoài giờ làm việc). Camera ${cams.map((c) => c.name).join(', ')} đã bắt đầu ghi hình.`);
-        fn.current.log('Phát hiện chuyển động ngoài giờ, bật ghi hình', 'cctv');
+        fn.current.notify('danger', 'Phát hiện chuyển động', `Có người trong văn phòng lúc ${hhmm()} (ngoài giờ làm việc). Camera ${cams.map((c) => c.name).join(', ')} đã bắt đầu ghi hình.`, { kind: 'motion' });
+        fn.current.log('Phát hiện chuyển động ngoài giờ, bật ghi hình', 'cctv', { id: `motion-${dateKey()}-${hhmm()}`, by: null });
       }
     }
   }, [loaded, sensors]);
@@ -855,7 +1030,8 @@ export function OfficeProvider({ children }) {
         const d = devicesRef.current.find((x) => x.id === s.deviceId);
         if (!d) return;
         const on = s.action === 'on';
-        apply(d.id, { on }, `Hẹn giờ: ${on ? 'bật' : 'tắt'} ${d.name}`);
+        apply(d.id, { on });
+        fn.current.log(`Hẹn giờ: ${on ? 'bật' : 'tắt'} ${d.name}`, DEVICE_META[d.type]?.icon, { id: `sc-${s.id}-${runKey}`, by: null });
         say('info', 'Hẹn giờ', `${on ? 'Đã bật' : 'Đã tắt'} ${d.name} lúc ${t}.`);
       });
 
@@ -884,9 +1060,14 @@ export function OfficeProvider({ children }) {
         if (ms - d.doorOpenAt >= FREEZER_DOOR_LIMIT_SEC * 1000 && d.doorAlertedAt !== d.doorOpenAt) {
           apply(d.id, { doorAlertedAt: d.doorOpenAt }, null, { fromBoard: true });
           fn.current.soundAlarm(3);
-          say('danger', 'Cửa tủ đông chưa đóng', `${d.name} đã mở quá ${FREEZER_DOOR_LIMIT_SEC} giây, thực phẩm có thể bị rã đông.`);
-          fn.current.log(`Cảnh báo: cửa ${d.name} mở quá lâu`, 'fridge-alert-outline');
+          say('danger', 'Cửa tủ đông chưa đóng', `${d.name} đã mở quá ${FREEZER_DOOR_LIMIT_SEC} giây, thực phẩm có thể bị rã đông.`, { kind: 'freezer' });
+          fn.current.log(`Cảnh báo: cửa ${d.name} mở quá lâu`, 'fridge-alert-outline', { id: `fz-${d.id}-${d.doorOpenAt}`, by: null });
         }
+      });
+
+      // Cửa mở tạm do quẹt thẻ: quá hạn mà chưa khóa (app bị tắt / tải lại giữa chừng) thì khóa bù
+      devicesRef.current.forEach((d) => {
+        if (d.relockAt && ms >= d.relockAt) apply(d.id, d.locked ? { relockAt: null } : { locked: true, relockAt: null }, d.locked ? null : `${d.name} tự khóa lại`);
       });
 
       // 5. Phòng họp: bật đèn + điều hòa trước giờ họp, tắt khi kết thúc
@@ -901,7 +1082,7 @@ export function OfficeProvider({ children }) {
           setBookings((list) => list.map((x) => (x.id === b.id ? { ...x, prepared: true } : x)));
           bookingsRef.current = bookingsRef.current.map((x) => (x.id === b.id ? { ...x, prepared: true } : x));
           say('info', 'Chuẩn bị phòng họp', `"${b.title}" lúc ${b.start}: đã bật ${roomDevs.length} thiết bị (đèn, điều hòa) ở ${room?.name || 'phòng họp'}.`);
-          fn.current.log(`Chuẩn bị ${room?.name} cho "${b.title}"`, 'calendar-clock');
+          fn.current.log(`Chuẩn bị ${room?.name} cho "${b.title}"`, 'calendar-clock', { id: `mt-${b.id}-prep`, by: null });
         } else if (b.prepared && !b.finished && nowMin >= e) {
           // Chỉ tắt nếu sau đó không còn cuộc họp nào nối tiếp trong phòng
           const next = bookingsRef.current.some((x) => x.id !== b.id && x.roomId === b.roomId && x.date === dk && toMin(x.start) <= e + MEETING_PREP_MIN && toMin(x.end) > e);
@@ -928,18 +1109,83 @@ export function OfficeProvider({ children }) {
     };
   }, [devices, notifications]);
 
-  const value = {
+  const clearHistory = useCallback(() => {
+    if (!allow('history.clear')) return false;
+    setHistory([]);
+    return true;
+  }, [allow]);
+
+  /**
+   * Vuốt để làm mới (pull-to-refresh): đọc lại trạng thái THẬT từ ESP32.
+   *  - HTTP LAN: GET /api/status (thiết bị) + /api/sensors
+   *  - MQTT (Wokwi): gửi lệnh BASE/cmd/sync, mạch trả lại cảm biến + trạng thái mọi thiết bị
+   *  - Mô phỏng: sinh số đo mới
+   * @returns {Promise<boolean>} false nếu không liên lạc được mạch
+   */
+  const refreshNow = useCallback(async () => {
+    const st = settingsRef.current;
+    if (st.mockMode) {
+      pushSensors(simulateSensors);
+      setConnected(true);
+      return true;
+    }
+    if (st.transport === 'http') {
+      const ok = await syncFromBoard();
+      if (ok) {
+        try { fn.current.ingestSensors(await fetchSensors(st.serverUrl)); } catch { /* đã báo mất kết nối ở trên */ }
+      }
+      return ok;
+    }
+    const c = mqttRef.current;
+    if (!c?.connected) return false;
+    c.publish(`${st.mqttTopic.replace(/\/$/, '')}/cmd/sync`, '{}');
+    // Chờ mạch trả lời (Wokwi thường chậm hơn thời gian thật)
+    await new Promise((r) => setTimeout(r, 1200));
+    return true;
+  }, [pushSensors, syncFromBoard]);
+
+  // ---- Đồng bộ đa máy qua Cloud Firestore (chỉ khi đã cấu hình, xem src/services/cloud.js) ----
+  const [cloudStatus, setCloudStatus] = useState(getCloudStatus);
+  useEffect(() => onCloudStatus(setCloudStatus), []);
+  const cloudOn = loaded && cloudEnabled();
+  const setDevicesFromCloud = useCallback((list) => { devicesRef.current = list; setDevices(list); }, []);
+  const setBookingsFromCloud = useCallback((list) => { bookingsRef.current = list; setBookings(list); }, []);
+  const setAttendanceFromCloud = useCallback((list) => { attendanceRef.current = list; setAttendance(list); }, []);
+  useCloudBlob('rooms', rooms, setRooms, cloudOn);
+  useCloudBlob('devices', devices, setDevicesFromCloud, cloudOn);
+  useCloudBlob('scenes', scenes, setScenes, cloudOn);
+  useCloudBlob('automations', automations, (l) => setAutomations(l.map(migrateRule)), cloudOn);
+  useCloudBlob('schedules', schedules, setSchedules, cloudOn);
+  // Cấu hình dùng chung: mã PIN mở cửa (Admin đổi trên máy này, máy Nhân viên dùng mã mới ngay)
+  const sharedConfig = useMemo(() => ({ doorPin: settings.doorPin }), [settings.doorPin]);
+  useCloudBlob('config', sharedConfig, (c) => c?.doorPin && setSettings((x) => ({ ...x, doorPin: c.doorPin })), cloudOn);
+  useCloudList('bookings', bookings, setBookingsFromCloud, cloudOn);
+  useCloudList('attendance', attendance, setAttendanceFromCloud, cloudOn);
+  useCloudList('history', history, setHistory, cloudOn, 200);
+
+  // useMemo: chỉ tạo object context mới khi state thật sự đổi. Các hàm đều là useCallback nên ổn định,
+  // màn hình không phải render lại thừa mỗi lần Provider render.
+  const value = useMemo(() => ({
     loaded, rooms, devices, scenes, automations, schedules, notifications, settings, history, sensors, sensorHistory, connected, stats, boardInfo,
-    bookings, attendance, toast, pinRequest,
+    bookings, attendance, toast, pinRequest, cloudStatus,
     can, updateDevice, toggleDevice, setAllOfType, setRoomPower, setFanTimer, triggerAlarm,
     addDevice, editDevice, removeDevice, addRoom, editRoom, removeRoom,
     runScene, addScene, removeScene,
     toggleAutomation, addAutomation, removeAutomation, toggleSchedule, addSchedule, removeSchedule,
     handleRfid, setAttendanceRecord, addBooking, removeBooking,
     requestUnlock, submitPin, cancelPin, pinLockedFor,
-    markAllRead, markRead, clearNotifications, dismissToast, updateSettings, resetData, log, syncFromBoard,
-    clearHistory: () => allow('system.manage') && setHistory([]),
-  };
+    markAllRead, markRead, clearNotifications, dismissToast, updateSettings, resetData, log, syncFromBoard, refreshNow, clearHistory,
+  }), [
+    loaded, rooms, devices, scenes, automations, schedules, notifications, settings, history, sensors, sensorHistory, connected, stats, boardInfo,
+    bookings, attendance, toast, pinRequest, cloudStatus,
+    can, updateDevice, toggleDevice, setAllOfType, setRoomPower, setFanTimer, triggerAlarm,
+    addDevice, editDevice, removeDevice, addRoom, editRoom, removeRoom,
+    runScene, addScene, removeScene,
+    toggleAutomation, addAutomation, removeAutomation, toggleSchedule, addSchedule, removeSchedule,
+    handleRfid, setAttendanceRecord, addBooking, removeBooking,
+    requestUnlock, submitPin, cancelPin, pinLockedFor,
+    markAllRead, markRead, clearNotifications, dismissToast, updateSettings, resetData, log, syncFromBoard, refreshNow, clearHistory,
+  ]);
 
   return <OfficeContext.Provider value={value}>{children}</OfficeContext.Provider>;
 }
@@ -955,4 +1201,20 @@ export function useTemp() {
     fmt: (c, withUnit = true) => fmtTemp(c, unit, withUnit),
     val: (c) => tempValue(c, unit),
   };
+}
+
+/**
+ * Vuốt từ trên xuống để làm mới (RefreshControl): đọc lại trạng thái thật từ ESP32.
+ * Dùng: const pull = usePullRefresh(); <Screen {...pull}>
+ */
+export function usePullRefresh() {
+  const { refreshNow } = useOffice();
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    let ok = false;
+    try { ok = await refreshNow(); } finally { setRefreshing(false); }
+    if (!ok) showMessage('Chưa làm mới được', 'Không liên lạc được với mạch ESP32. Kiểm tra mạch / Wokwi đang chạy và cấu hình trong Cá nhân → Kết nối ESP32.');
+  }, [refreshNow]);
+  return { refreshing, onRefresh };
 }

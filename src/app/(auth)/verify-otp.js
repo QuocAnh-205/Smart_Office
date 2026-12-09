@@ -1,16 +1,19 @@
 // Quên mật khẩu - bước 2: nhập mã OTP
+// Mã OTP do AuthContext giữ (không nhận qua tham số URL), nên không thể mở thẳng màn hình này
+// bằng deep-link kèm mã tự chọn để đặt lại mật khẩu của người khác.
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import AuthHero from '../../components/AuthHero';
-import { Button, Card } from '../../components/ui';
+import { Button, Card, KeyboardScroll } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
 import { colors, radius } from '../../theme';
 
 const LEN = 6;
 
 export default function VerifyOtp() {
-  const { email, code: initialCode } = useLocalSearchParams();
-  const [code, setCode] = useState(String(initialCode || ''));
+  const { otp, requestOtp, verifyOtp } = useAuth();
+  const [email] = useState(otp?.email);
   const [digits, setDigits] = useState(Array(LEN).fill(''));
   const [error, setError] = useState('');
   const [seconds, setSeconds] = useState(60);
@@ -21,6 +24,9 @@ export default function VerifyOtp() {
     const t = setTimeout(() => setSeconds(seconds - 1), 1000);
     return () => clearTimeout(t);
   }, [seconds]);
+
+  // Chưa qua bước nhập email (mở thẳng URL / deep-link) -> quay về bước 1
+  if (!email) return <Redirect href="/forgot-password" />;
 
   const onChange = (i, v) => {
     const ch = v.replace(/\D/g, '').slice(-1);
@@ -35,19 +41,23 @@ export default function VerifyOtp() {
   };
 
   const verify = () => {
-    if (digits.join('') !== code) return setError('Mã xác thực không đúng');
-    router.replace({ pathname: '/reset-password', params: { email } });
+    try {
+      verifyOtp(digits.join(''));
+      router.replace('/reset-password');
+    } catch (e) {
+      setError(e.message);
+    }
   };
 
   const resend = () => {
-    setCode(String(Math.floor(100000 + Math.random() * 900000)));
+    requestOtp(email);
     setDigits(Array(LEN).fill(''));
     setSeconds(60);
     setError('');
   };
 
   return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+    <KeyboardScroll>
       <AuthHero icon="shield-key-outline" title="Xác thực OTP" subtitle={`Mã gồm ${LEN} chữ số đã được gửi tới ${email}`} />
       <Card style={styles.form}>
         <View style={styles.otpRow}>
@@ -64,14 +74,14 @@ export default function VerifyOtp() {
             />
           ))}
         </View>
-        <Text style={styles.demo}>(Chế độ demo) Mã của bạn: <Text style={{ fontWeight: '800', color: colors.primary }}>{code}</Text></Text>
+        {otp ? <Text style={styles.demo}>(Chế độ demo) Mã của bạn: <Text style={{ fontWeight: '800', color: colors.primary }}>{otp.code}</Text></Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Button title="Xác nhận" icon="check-circle-outline" onPress={verify} style={{ marginTop: 16 }} disabled={digits.join('').length < LEN} />
         <Text style={styles.resend}>
           {seconds > 0 ? `Gửi lại mã sau ${seconds}s` : <Text style={{ color: colors.primary, fontWeight: '700' }} onPress={resend}>Gửi lại mã</Text>}
         </Text>
       </Card>
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 

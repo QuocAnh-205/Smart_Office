@@ -10,6 +10,8 @@
 | Mạch mô phỏng Wokwi | https://wokwi.com/projects/481734543830733825 |
 | Tài liệu API (REST + MQTT) | [docs/API.md](docs/API.md) |
 | Thiết kế ca kiểm thử | [docs/TEST_CASES.md](docs/TEST_CASES.md) |
+| Thông báo đẩy Firebase (FCM) | [docs/FIREBASE.md](docs/FIREBASE.md) |
+| Đồng bộ đa máy (Cloud Firestore) | [docs/FIREBASE.md#đồng-bộ-đa-máy-qua-cloud-firestore-hybrid](docs/FIREBASE.md) |
 
 ## Chạy ứng dụng
 
@@ -26,6 +28,18 @@ npx expo start
   - `nhanvien@office.vn`: Nhân viên (điều khiển, chạy ngữ cảnh, đặt phòng họp, mở cửa khu vực chung)
   - `khach@office.vn`: Khách (chỉ xem; mở cửa khu vực chung trong 08:00–18:00)
 - Mã PIN mở cửa mặc định: **1234** (Quản trị viên đổi trong Cài đặt → Bảo mật). Mọi thao tác mở khóa cửa trong app đều phải nhập PIN; sai 3 lần khóa bàn phím 30 giây.
+
+## Điểm kỹ thuật React Native
+
+| Kỹ thuật | Ở đâu | Để làm gì |
+|---|---|---|
+| `FlatList` (ảo hóa danh sách) | `history.js`, `(tabs)/notifications.js`, `devices.js` | Chỉ render các dòng đang hiện trên màn hình, tiết kiệm RAM khi có 100–200 mục |
+| `RefreshControl` (vuốt để làm mới) | Trang chủ, Cảm biến (`usePullRefresh`) | Đọc lại trạng thái thật từ ESP32 (HTTP `/api/status`, MQTT `cmd/sync`) |
+| `KeyboardAvoidingView` | `Screen`, `KeyboardScroll` trong `components/ui.js` | Bàn phím không che ô PIN, URL camera, mã thẻ RFID, OTP |
+| `<Modal>` + nút Back cứng Android | `components/PinModal.js`, `(tabs)/_layout.js` | Back = hủy nhập PIN; ở tab chính nhấn Back 2 lần mới thoát |
+| `useSafeAreaInsets` | Thanh tab nổi, cuối danh sách, hộp PIN | Không đè thanh điều hướng cử chỉ (iPhone Face ID, Android 10+) |
+| `useMemo` / `useCallback` cho Context | `AuthContext.js`, `OfficeContext.js` | Giá trị Context ổn định, tránh render lại thừa toàn app |
+| Auth Guard | `AuthGate` trong `app/_layout.js` | Chặn mở thẳng URL / deep-link khi chưa đăng nhập; `/reset-password` chỉ vào được sau OTP |
 
 ## Danh sách màn hình (38 màn hình)
 
@@ -71,7 +85,7 @@ Dữ liệu (tài khoản, thiết bị, phòng, quy tắc, lịch hẹn giờ, 
 | Camera | Có chuyển động ngoài giờ (trước 7:00, sau 18:00) → cảnh báo + tự ghi hình |
 | Quẹt thẻ RFID | Chấm công (Vào/Ra, sau 08:05 tính đi muộn) + mở cửa chính 5 giây |
 
-Các bộ hẹn giờ chạy trong app khi app đang mở. Cảnh báo khí gas tại chỗ (còi) do ESP32 tự xử lý nên vẫn hoạt động khi không có app.
+Các bộ hẹn giờ chạy trong app khi app đang mở. Cảnh báo khí gas tại chỗ (còi) do ESP32 tự xử lý nên vẫn hoạt động khi không có app. Cảnh báo gas, nhiệt độ cao, chuyển động ngoài giờ, cửa tủ đông và mạch mất kết nối được `push-server/` gửi qua **Firebase Cloud Messaging**, nên điện thoại vẫn nhận được khi đã tắt app (xem [docs/FIREBASE.md](docs/FIREBASE.md)).
 
 Phân quyền được kiểm tra tập trung trong `OfficeContext` / `AuthContext` (`src/utils/permissions.js`), không chỉ ẩn nút trên giao diện.
 

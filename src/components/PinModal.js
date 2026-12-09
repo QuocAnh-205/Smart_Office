@@ -1,7 +1,10 @@
 // Hộp nhập mã PIN dùng chung: mọi thao tác mở khóa cửa (thẻ thiết bị, trang chủ, ngữ cảnh, "mở tất cả")
 // đều đi qua đây. Sai 3 lần liên tiếp thì khóa bàn phím 30 giây.
+// Điện thoại: dùng <Modal> của React Native (nằm trên mọi màn hình, kể cả thanh tab), nút Back cứng
+// của Android = Hủy (onRequestClose). Web: lớp phủ trong khung điện thoại.
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOffice } from '../context/OfficeContext';
 import { colors, radius } from '../theme';
 import { Icon } from './ui';
@@ -9,10 +12,15 @@ import { Icon } from './ui';
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
 
 export default function PinModal() {
-  const { pinRequest } = useOffice();
-  if (!pinRequest) return null;
+  const { pinRequest, cancelPin } = useOffice();
   // key: mỗi yêu cầu mới tạo một bàn phím mới (xóa số đã nhập trước đó)
-  return <PinSheet key={pinRequest.id} request={pinRequest} />;
+  const sheet = pinRequest ? <PinSheet key={pinRequest.id} request={pinRequest} /> : null;
+  if (Platform.OS === 'web') return sheet;
+  return (
+    <Modal visible={!!pinRequest} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={cancelPin}>
+      {sheet}
+    </Modal>
+  );
 }
 
 function PinSheet({ request: pinRequest }) {
@@ -21,6 +29,7 @@ function PinSheet({ request: pinRequest }) {
   const [msg, setMsg] = useState('');
   const [locked, setLocked] = useState(() => pinLockedFor());
   const len = settings.doorPin?.length || 4;
+  const insets = useSafeAreaInsets();
 
   // Đếm ngược khi bàn phím bị khóa
   useEffect(() => {
@@ -46,7 +55,7 @@ function PinSheet({ request: pinRequest }) {
   return (
     <View style={styles.overlay}>
       <Pressable style={StyleSheet.absoluteFill} onPress={cancelPin} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { paddingBottom: 30 + insets.bottom }]}>
         <View style={styles.iconWrap}><Icon name="shield-lock-outline" size={30} color={colors.success} /></View>
         <Text style={styles.title}>{pinRequest.title}</Text>
         <Text style={styles.sub}>{pinRequest.subtitle || 'Nhập mã PIN để xác nhận'}</Text>

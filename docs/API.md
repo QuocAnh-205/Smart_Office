@@ -88,6 +88,10 @@ Phản hồi: `{ "ok": true }`
 | `BASE/state/<id>` | mạch → app | `{"locked":false}`, `{"doorOpen":true}` | Trạng thái do mạch tự đổi (quẹt thẻ, công tắc cửa tủ) |
 | `BASE/rfid` | mạch → app | `{"uid":"3A:7F:22:91","granted":true}` | Sự kiện quẹt thẻ |
 | `BASE/status` | mạch → app | `online Wokwi-ESP32` / `offline` | Retain, đồng thời là LWT (di chúc khi mất kết nối) |
+| `BASE/push/<mã cài đặt>/token` | app → push-server | `{"token":"<FCM token>","user":"...","ts":...}`, rỗng = hủy | Retain. Đăng ký nhận push Firebase |
+| `BASE/push/<mã cài đặt>/online` | app → push-server | `1` (đang mở) / `0` (chạy nền, bị tắt) | Retain, `0` đồng thời là LWT của app |
+| `BASE/push/server` | push-server → app | `online` / `offline` | Retain + LWT |
+| `BASE/alerts` | push-server → app | `[{"id","kind","type","title","message","ts"}]` | Retain, 20 cảnh báo gần nhất. Xem [FIREBASE.md](FIREBASE.md) |
 
 Quy tắc phía app:
 - App chỉ báo **Đã kết nối** khi broker đã chấp nhận kết nối **và** mạch đang online (nhận `status: online` hoặc gói `sensors`). Mạch im lặng quá 20 giây thì app báo mất kết nối.

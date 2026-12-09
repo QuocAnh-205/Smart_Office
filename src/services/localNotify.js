@@ -68,6 +68,32 @@ export async function pushLocal(title, body, { sound = true } = {}) {
   }
 }
 
+/**
+ * Gọi cb khi người dùng chạm vào một thông báo hệ thống (kể cả thông báo đã mở app từ trạng thái tắt).
+ * Trả về hàm hủy đăng ký.
+ */
+export function onNotificationTap(cb) {
+  const N = load();
+  if (!N) return () => {};
+  let done = false;
+  N.getLastNotificationResponseAsync?.()
+    .then((r) => {
+      if (r && !done) {
+        cb(r.notification);
+        N.clearLastNotificationResponseAsync?.().catch(() => {});
+      }
+    })
+    .catch(() => {});
+  const sub = N.addNotificationResponseReceivedListener((r) => {
+    cb(r.notification);
+    N.clearLastNotificationResponseAsync?.().catch(() => {});
+  });
+  return () => {
+    done = true;
+    sub.remove();
+  };
+}
+
 export function vibrateAlert() {
   if (Platform.OS !== 'web') Vibration.vibrate([0, 300, 150, 300]);
 }

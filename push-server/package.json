@@ -1,0 +1,19 @@
+{
+  "name": "smartoffice-push-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cầu nối MQTT -> Firebase Cloud Messaging: gửi cảnh báo của mạch ESP32 tới điện thoại khi app không mở",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js",
+    "dry-run": "node --env-file-if-exists=.env index.js --dry-run",
+    "test-push": "node --env-file-if-exists=.env index.js --test"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "mqtt": "^5.17.0"
+  }
+}

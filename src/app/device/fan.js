@@ -1,6 +1,6 @@
 // Điều khiển quạt: tốc độ, chế độ gió, đảo chiều, hẹn giờ tắt
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { DeviceChips, NoDevice, useDeviceOfType } from '../../components/DevicePicker';
 import { Card, Chip, Icon, PowerButton, Screen, SectionTitle, Segmented } from '../../components/ui';
 import { useOffice } from '../../context/OfficeContext';
@@ -35,7 +35,7 @@ export default function FanControl() {
     spin.setValue(0);
     if (!running) return undefined;
     const anim = Animated.loop(
-      Animated.timing(spin, { toValue: 1, duration: [0, 1400, 800, 400][speed], easing: Easing.linear, useNativeDriver: true }),
+      Animated.timing(spin, { toValue: 1, duration: [0, 1400, 800, 400][speed], easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }),
     );
     anim.start();
     return () => anim.stop();
@@ -43,7 +43,9 @@ export default function FanControl() {
 
   if (!device) return <NoDevice type="fan" />;
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  const left = device.timerEnd ? Math.max(0, Math.round((device.timerEnd - now) / 1000)) : 0;
+  // `now` có thể cũ hơn lúc vừa đặt hẹn giờ (bộ đếm chưa kịp chạy) -> không cho vượt quá thời gian đã đặt
+  const setAt = device.timerEnd ? device.timerEnd - (device.timer || 0) * 60000 : 0;
+  const left = device.timerEnd ? Math.max(0, Math.round((device.timerEnd - Math.max(now, setAt)) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
   return (

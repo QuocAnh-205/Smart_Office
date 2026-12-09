@@ -1,15 +1,15 @@
-// Quên mật khẩu - bước 3: đặt mật khẩu mới
+// Quên mật khẩu - bước 3: đặt mật khẩu mới.
+// Chỉ vào được sau khi nhập đúng OTP (AuthContext cấp "vé" resetTicket); mở thẳng /reset-password sẽ bị đẩy về bước 1.
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { StyleSheet, Text, View } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import AuthHero from '../../components/AuthHero';
-import { Button, Card, Icon, Input } from '../../components/ui';
+import { Button, Card, Icon, Input, KeyboardScroll } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme';
 
 export default function ResetPassword() {
-  const { email } = useLocalSearchParams();
-  const { resetPassword } = useAuth();
+  const { resetTicket, resetPassword } = useAuth();
   const [pass, setPass] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState({});
@@ -21,8 +21,12 @@ export default function ResetPassword() {
     if (confirm !== pass) e.confirm = 'Mật khẩu nhập lại không khớp';
     setErrors(e);
     if (Object.keys(e).length) return;
-    await resetPassword(String(email), pass);
-    setDone(true);
+    try {
+      await resetPassword(pass);
+      setDone(true);
+    } catch (err) {
+      setErrors({ confirm: err.message });
+    }
   };
 
   if (done) {
@@ -36,15 +40,17 @@ export default function ResetPassword() {
     );
   }
 
+  if (!resetTicket) return <Redirect href="/forgot-password" />;
+
   return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-      <AuthHero icon="lock-reset" title="Mật khẩu mới" subtitle="Tạo mật khẩu mới cho tài khoản của bạn" />
+    <KeyboardScroll>
+      <AuthHero icon="lock-reset" title="Mật khẩu mới" subtitle={`Tạo mật khẩu mới cho ${resetTicket.email}`} />
       <Card style={styles.form}>
         <Input label="Mật khẩu mới" icon="lock-outline" secure value={pass} onChangeText={setPass} error={errors.pass} placeholder="Tối thiểu 6 ký tự" />
         <Input label="Nhập lại mật khẩu" icon="lock-check-outline" secure value={confirm} onChangeText={setConfirm} error={errors.confirm} placeholder="Nhập lại" />
         <Button title="Cập nhật mật khẩu" icon="content-save-outline" onPress={submit} />
       </Card>
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 

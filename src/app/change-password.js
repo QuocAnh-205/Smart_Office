@@ -1,11 +1,10 @@
 // Đổi mật khẩu
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { router } from 'expo-router';
 import { Button, Input, Screen } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme';
-import { showMessage } from '../utils/helpers';
+import { goBack, showMessage } from '../utils/helpers';
 
 export default function ChangePassword() {
   const { changePassword } = useAuth();
@@ -25,7 +24,7 @@ export default function ChangePassword() {
     try {
       await changePassword(oldPass, pass);
       showMessage('Thành công', 'Mật khẩu đã được thay đổi.');
-      router.back();
+      goBack('/profile');
     } catch (err) {
       setErrors({ old: err.message });
     }

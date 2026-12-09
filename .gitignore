@@ -32,6 +32,13 @@ yarn-error.*
 
 # local env files
 .env*.local
+# Cấu hình Firebase Web (Firestore) của nhóm: không đưa lên GitHub. EAS Build vẫn nhận file nhờ .easignore
+.env
+
+# Firebase: khóa dịch vụ của push-server là BÍ MẬT, tuyệt đối không commit
+push-server/.env
+push-server/service-account*.json
+*-firebase-adminsdk-*.json
 
 # typescript
 *.tsbuildinfo

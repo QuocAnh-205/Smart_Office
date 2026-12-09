@@ -70,11 +70,12 @@ export const makeAttendance = () => {
   ];
 };
 
-// Lịch họp mẫu: ngày lưu dạng YYYY-MM-DD, phòng lưu theo id để tự bật/tắt thiết bị đúng phòng
+// Lịch họp mẫu: ngày lưu dạng YYYY-MM-DD, phòng lưu theo id để tự bật/tắt thiết bị đúng phòng.
+// hostId = mã tài khoản người đặt: chỉ người đó hoặc Quản trị viên được hủy.
 export const makeBookings = () => [
-  { id: 'b1', roomId: 'r2', title: 'Họp giao ban tuần', date: dateKey(), start: '08:30', end: '09:30', host: 'Quản trị viên' },
-  { id: 'b2', roomId: 'r2', title: 'Demo sản phẩm IoT', date: dateKey(), start: '14:00', end: '15:30', host: 'Trần Thị Bình' },
-  { id: 'b3', roomId: 'r3', title: 'Tiếp khách đối tác', date: addDays(1), start: '10:00', end: '11:00', host: 'Lê Hoàng Cường' },
+  { id: 'b1', roomId: 'r2', title: 'Họp giao ban tuần', date: dateKey(), start: '08:30', end: '09:30', host: 'Quản trị viên', hostId: 'u1' },
+  { id: 'b2', roomId: 'r2', title: 'Demo sản phẩm IoT', date: dateKey(), start: '14:00', end: '15:30', host: 'Trần Thị Bình', hostId: 'u2' },
+  { id: 'b3', roomId: 'r3', title: 'Tiếp khách đối tác', date: addDays(1), start: '10:00', end: '11:00', host: 'Lê Hoàng Cường', hostId: 'u3' },
 ];
 
 export const ENERGY_WEEK = [

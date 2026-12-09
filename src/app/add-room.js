@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Button, Card, Chip, Empty, Icon, Input, Screen, SwitchRow } from '../components/ui';
 import { useOffice } from '../context/OfficeContext';
 import { colors } from '../theme';
-import { confirmAction } from '../utils/helpers';
+import { confirmAction, goBack } from '../utils/helpers';
 
 const ICONS = ['desk', 'account-group-outline', 'briefcase-outline', 'coffee-outline', 'door-open', 'server-network', 'printer-outline', 'warehouse', 'sofa-outline', 'toilet'];
 const FLOORS = ['Tầng trệt', 'Tầng 1', 'Tầng 2', 'Tầng 3', 'Tầng 4'];
@@ -35,7 +35,7 @@ export default function AddRoom() {
     if (rooms.some((r) => r.id !== id && r.name.trim().toLowerCase() === name.trim().toLowerCase())) return setError('Đã có phòng trùng tên');
     const data = { name: name.trim(), area: Number(area) || 20, floor, icon, restricted };
     const ok = room ? editRoom(room.id, data) : addRoom(data);
-    if (ok) router.back();
+    if (ok) goBack('/rooms');
     return undefined;
   };
 

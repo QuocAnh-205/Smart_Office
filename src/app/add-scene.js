@@ -1,10 +1,10 @@
 // Tạo ngữ cảnh mới (nhiều hành động cùng lúc)
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
 import { Button, Card, Icon, Input, Screen, SectionTitle } from '../components/ui';
 import { useOffice } from '../context/OfficeContext';
 import { colors, DEVICE_META } from '../theme';
+import { goBack } from '../utils/helpers';
 
 const ICONS = ['weather-sunny', 'weather-night', 'presentation', 'coffee', 'party-popper', 'shield-home', 'movie-open', 'leaf'];
 const COLORS = ['#F59E0B', '#4F6AF5', '#22C55E', '#8B5CF6', '#EC4899', '#06B6D4', '#EF4444'];
@@ -26,11 +26,12 @@ export default function AddScene() {
     if (name.trim().length < 2) return setError('Vui lòng nhập tên ngữ cảnh');
     const actions = Object.entries(acts).filter(([, v]) => v !== 'skip').map(([type, v]) => {
       if (type === 'door') return { type, locked: v === 'on' };
-      if (type === 'curtain') return { type, position: v === 'on' ? 100 : 0 };
+      // Mở rèm phải kèm on: true, nếu không servo trên mạch vẫn đứng ở 0° (mạch chỉ quay khi rèm đang bật)
+      if (type === 'curtain') return v === 'on' ? { type, on: true, position: 100 } : { type, position: 0 };
       return { type, on: v === 'on' };
     });
     if (!actions.length) return setError('Chọn ít nhất một hành động');
-    if (addScene({ name: name.trim(), icon, color, actions })) router.back();
+    if (addScene({ name: name.trim(), icon, color, actions })) goBack('/automation');
     return undefined;
   };
 

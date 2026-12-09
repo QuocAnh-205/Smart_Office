@@ -1,9 +1,9 @@
 // Bộ component giao diện dùng chung cho toàn bộ ứng dụng
 import { useState } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -11,21 +11,53 @@ import { colors, gradients, radius, shadow } from '../theme';
 
 export const Icon = MaterialCommunityIcons;
 
-/** Khung màn hình: safe area + cuộn + header tùy chọn */
-export function Screen({ children, scroll = true, title, subtitle, back = true, right, edges = ['top'], contentStyle }) {
-  const Body = scroll ? ScrollView : View;
+// Bàn phím ảo: đẩy nội dung lên để ô đang nhập (PIN, URL camera, mã thẻ RFID...) không bị che.
+// Android 15+ bắt buộc edge-to-edge nên cửa sổ không tự co lại nữa -> dùng 'padding' cho cả 2 nền tảng.
+export const KEYBOARD_BEHAVIOR = Platform.OS === 'web' ? undefined : 'padding';
+
+/** Khoảng trống cuối danh sách: chừa chỗ cho thanh tab nổi + thanh điều hướng cử chỉ của máy */
+export function useBottomSpace(extra = 120) {
+  return extra + useSafeAreaInsets().bottom;
+}
+
+/**
+ * Khung màn hình: safe area + KeyboardAvoidingView + cuộn + header tùy chọn.
+ * onRefresh: bật vuốt từ trên xuống để làm mới (RefreshControl).
+ * scroll={false}: màn hình tự quản lý cuộn (VD FlatList), Screen chỉ lo header + bàn phím.
+ */
+export function Screen({ children, scroll = true, title, subtitle, back = true, right, edges = ['top'], contentStyle, refreshing = false, onRefresh }) {
+  const bottom = useBottomSpace();
   return (
     <SafeAreaView style={styles.safe} edges={edges}>
-      {title ? <Header title={title} subtitle={subtitle} back={back} right={right} /> : null}
-      <Body
-        style={!scroll && { flex: 1 }}
-        contentContainerStyle={scroll ? [styles.content, contentStyle] : undefined}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        {scroll ? children : <View style={[styles.content, { flex: 1 }, contentStyle]}>{children}</View>}
-      </Body>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
+        {title ? <Header title={title} subtitle={subtitle} back={back} right={right} /> : null}
+        {scroll ? (
+          <ScrollView
+            contentContainerStyle={[styles.content, { paddingBottom: bottom }, contentStyle]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={onRefresh ? (
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} progressViewOffset={8} />
+            ) : undefined}
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[styles.content, { flex: 1, paddingBottom: bottom }, contentStyle]}>{children}</View>
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** Vùng cuộn có tránh bàn phím cho các màn hình không dùng Screen (đăng nhập, quên mật khẩu...) */
+export function KeyboardScroll({ children, contentContainerStyle }) {
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
+      <ScrollView contentContainerStyle={[{ flexGrow: 1 }, contentContainerStyle]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

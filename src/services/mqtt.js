@@ -1,6 +1,6 @@
 // Client MQTT 3.1.1 tối giản chạy trên WebSocket.
 // Không cần thư viện ngoài nên chạy được trong Expo Go, Android, iOS và web.
-// Hỗ trợ: CONNECT, SUBSCRIBE (QoS 0), PUBLISH (QoS 0), PINGREQ, nhận PUBLISH.
+// Hỗ trợ: CONNECT (kèm di chúc LWT), SUBSCRIBE (QoS 0), PUBLISH (QoS 0), PINGREQ, nhận PUBLISH.
 
 function utf8Encode(str) {
   const out = [];
@@ -51,7 +51,11 @@ function packet(type, body) {
   return new Uint8Array([type, ...len, ...body]);
 }
 
-export function createMqttClient({ url, clientId, onConnect, onMessage, onClose }) {
+/**
+ * will: { topic, message, retain } = "di chúc" (LWT): broker tự gửi gói này khi app mất kết nối
+ * đột ngột (bị tắt, mất mạng, quá hạn keep-alive). Ngắt bằng end() thì broker KHÔNG gửi.
+ */
+export function createMqttClient({ url, clientId, will, onConnect, onMessage, onClose }) {
   let ws = null;
   let buf = [];
   let ping = null;
@@ -122,7 +126,10 @@ export function createMqttClient({ url, clientId, onConnect, onMessage, onClose 
     }, 10000);
     ws.onopen = () => {
       // CONNECT: giao thức MQTT v3.1.1, clean session, keep-alive 60 giây
-      send(packet(0x10, [...str('MQTT'), 4, 0x02, 0, 60, ...str(clientId)]));
+      // Cờ: 0x02 clean session · 0x04 có di chúc · 0x20 di chúc được retain
+      const flags = 0x02 | (will ? 0x04 | (will.retain ? 0x20 : 0) : 0);
+      const willBody = will ? [...str(will.topic), ...str(will.message)] : [];
+      send(packet(0x10, [...str('MQTT'), 4, flags, 0, 60, ...str(clientId), ...willBody]));
       ping = setInterval(() => send(new Uint8Array([0xc0, 0])), 25000);
     };
     ws.onmessage = (e) => {

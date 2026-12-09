@@ -1,8 +1,9 @@
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { router, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AuthProvider } from '../context/AuthContext';
+import { AuthProvider, useAuth } from '../context/AuthContext';
 import { OfficeProvider } from '../context/OfficeContext';
 import PinModal from '../components/PinModal';
 import Toast from '../components/Toast';
@@ -50,6 +51,32 @@ function WebFrame({ children }) {
   );
 }
 
+// Các màn hình được mở khi CHƯA đăng nhập. Mọi màn hình khác (26 màn ngoài nhóm tabs, VD /device/light,
+// /members, /settings, /room/r1...) đều bị chặn, kể cả khi mở thẳng bằng URL trên web hoặc deep-link
+// smartoffice://members trên điện thoại.
+const PUBLIC_SEGMENTS = ['(auth)', 'onboarding', 'index'];
+
+/** Auth Guard toàn cục: chưa đăng nhập mà vào màn hình cần đăng nhập -> chuyển về /login */
+function AuthGate() {
+  const { ready, user } = useAuth();
+  const segments = useSegments();
+  const first = segments[0];
+  const isPublic = !first || PUBLIC_SEGMENTS.includes(first);
+  const blocked = !isPublic && (!ready || !user);
+
+  useEffect(() => {
+    if (ready && !user && !isPublic) router.replace('/login');
+  }, [ready, user, isPublic]);
+
+  // Che nội dung màn hình được bảo vệ trong lúc chờ đọc phiên / chuyển hướng (không lộ dữ liệu dù 1 khung hình)
+  if (!blocked) return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.gate]}>
+      <ActivityIndicator color={colors.primary} />
+    </View>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
@@ -64,6 +91,7 @@ export default function RootLayout() {
               <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
               <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
             </Stack>
+            <AuthGate />
             <Toast />
             <PinModal />
             </View>
@@ -75,6 +103,7 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  gate: { backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', zIndex: 200 },
   outer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   inner: {
     width: '100%',

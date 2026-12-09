@@ -1,9 +1,9 @@
 // Màn hình đăng ký
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Link, router } from 'expo-router';
 import AuthHero from '../../components/AuthHero';
-import { Button, Card, Icon, Input } from '../../components/ui';
+import { Button, Card, Icon, Input, KeyboardScroll } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme';
 import { isEmail } from '../../utils/validate';
@@ -41,8 +41,7 @@ export default function Register() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+    <KeyboardScroll contentContainerStyle={{ paddingBottom: 30 }}>
         <AuthHero icon="account-plus-outline" title="Tạo tài khoản" subtitle="Đăng ký để tham gia hệ thống văn phòng thông minh" />
         <Card style={styles.form}>
           <Input label="Họ và tên" icon="account-outline" placeholder="Nguyễn Văn A" autoCapitalize="words" value={form.name} onChangeText={set('name')} error={errors.name} />
@@ -62,8 +61,7 @@ export default function Register() {
           <Text style={{ color: colors.muted }}>Đã có tài khoản? </Text>
           <Link href="/login" style={styles.link}>Đăng nhập</Link>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScroll>
   );
 }
 
