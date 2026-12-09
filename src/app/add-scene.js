@@ -26,7 +26,8 @@ export default function AddScene() {
     if (name.trim().length < 2) return setError('Vui lòng nhập tên ngữ cảnh');
     const actions = Object.entries(acts).filter(([, v]) => v !== 'skip').map(([type, v]) => {
       if (type === 'door') return { type, locked: v === 'on' };
-      if (type === 'curtain') return { type, position: v === 'on' ? 100 : 0 };
+      // Mở rèm phải kèm on: true, nếu không servo trên mạch vẫn đứng ở 0° (mạch chỉ quay khi rèm đang bật)
+      if (type === 'curtain') return v === 'on' ? { type, on: true, position: 100 } : { type, position: 0 };
       return { type, on: v === 'on' };
     });
     if (!actions.length) return setError('Chọn ít nhất một hành động');

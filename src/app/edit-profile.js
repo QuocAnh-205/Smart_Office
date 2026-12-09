@@ -10,6 +10,14 @@ export default function EditProfile() {
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [department, setDepartment] = useState(user?.department || '');
+  // Mở thẳng màn này (tải lại trang web) thì lúc đầu chưa có user: điền lại khi đăng nhập xong
+  const [filledFor, setFilledFor] = useState(user?.id);
+  if (user && filledFor !== user.id) {
+    setFilledFor(user.id);
+    setName(user.name || '');
+    setPhone(user.phone || '');
+    setDepartment(user.department || '');
+  }
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
@@ -31,10 +39,10 @@ export default function EditProfile() {
         <Avatar name={name || '?'} size={96} />
       </View>
       <Input label="Họ và tên" icon="account-outline" value={name} onChangeText={setName} error={errors.name} autoCapitalize="words" />
-      <Input label="Email" icon="email-outline" value={user?.email} editable={false} />
+      <Input label="Email" icon="email-outline" value={user?.email ?? ''} editable={false} />
       <Input label="Số điện thoại" icon="phone-outline" value={phone} onChangeText={setPhone} keyboardType="phone-pad" error={errors.phone} />
       <Input label="Phòng ban" icon="domain" value={department} onChangeText={setDepartment} autoCapitalize="words" />
-      <Input label="Vai trò" icon="shield-account-outline" value={user?.role} editable={false} />
+      <Input label="Vai trò" icon="shield-account-outline" value={user?.role ?? ''} editable={false} />
       <Button title="Lưu thay đổi" icon="content-save-outline" onPress={save} loading={loading} />
     </Screen>
   );

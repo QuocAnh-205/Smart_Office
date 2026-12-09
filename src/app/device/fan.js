@@ -1,6 +1,6 @@
 // Điều khiển quạt: tốc độ, chế độ gió, đảo chiều, hẹn giờ tắt
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { DeviceChips, NoDevice, useDeviceOfType } from '../../components/DevicePicker';
 import { Card, Chip, Icon, PowerButton, Screen, SectionTitle, Segmented } from '../../components/ui';
 import { useOffice } from '../../context/OfficeContext';
@@ -35,7 +35,7 @@ export default function FanControl() {
     spin.setValue(0);
     if (!running) return undefined;
     const anim = Animated.loop(
-      Animated.timing(spin, { toValue: 1, duration: [0, 1400, 800, 400][speed], easing: Easing.linear, useNativeDriver: true }),
+      Animated.timing(spin, { toValue: 1, duration: [0, 1400, 800, 400][speed], easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }),
     );
     anim.start();
     return () => anim.stop();

@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import DeviceTile from '../../components/DeviceTile';
 import { Avatar, Card, Chip, Icon, IconButton, Screen, SectionTitle } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
-import { useOffice, useTemp } from '../../context/OfficeContext';
+import { useOffice, usePullRefresh, useTemp } from '../../context/OfficeContext';
 import { colors, DEVICE_META, gradients, radius } from '../../theme';
 
 const QUICK = [
@@ -43,6 +43,7 @@ export default function Home() {
   const { devices, rooms, sensors, stats, scenes, runScene, connected, settings } = useOffice();
   const { fmt } = useTemp();
   const [roomFilter, setRoomFilter] = useState('all');
+  const pull = usePullRefresh(); // vuốt xuống: đồng bộ lại cảm biến + trạng thái thiết bị từ ESP32
 
   const shown = useMemo(
     () => (roomFilter === 'all' ? devices : devices.filter((d) => d.roomId === roomFilter)).slice(0, roomFilter === 'all' ? 6 : 50),
@@ -50,7 +51,7 @@ export default function Home() {
   );
 
   return (
-    <Screen>
+    <Screen {...pull}>
       {/* Lời chào */}
       <View style={styles.top}>
         <Pressable onPress={() => router.push('/profile')} style={{ marginRight: 12 }}>

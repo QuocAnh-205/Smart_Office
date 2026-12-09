@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Chip, Empty, Icon, Input, Screen, SectionTitle } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { MEETING_PREP_MIN, useOffice } from '../context/OfficeContext';
+import { canCancelBooking, MEETING_PREP_MIN, useOffice } from '../context/OfficeContext';
 import { colors } from '../theme';
 import { confirmAction } from '../utils/helpers';
 import { addDays, dateKey, dateLabel, fromMin, hhmm, isValidTime, toMin } from '../utils/time';
@@ -36,7 +36,7 @@ export default function Meeting() {
     const e = s + duration;
     if (e > 24 * 60) return setError('Cuộc họp vượt quá nửa đêm');
     if (overlaps(s, e)) return setError('Trùng với một lịch họp khác trong phòng này');
-    if (addBooking({ roomId, date, start: slot, end: fromMin(e), title: title.trim(), host: user?.name })) {
+    if (addBooking({ roomId, date, start: slot, end: fromMin(e), title: title.trim() })) {
       setSlot(null); setCustom(''); setTitle(''); setError('');
     }
     return undefined;
@@ -117,7 +117,10 @@ export default function Meeting() {
               <Text style={styles.sub}>Chủ trì: {b.host}</Text>
               <Text style={[styles.sub, { color: st.color, fontWeight: '600' }]}>{st.text}</Text>
             </View>
-            <Icon name="trash-can-outline" size={22} color={colors.danger} onPress={() => confirmAction('Hủy lịch họp này?', () => removeBooking(b.id), 'Hủy lịch')} />
+            {/* Chỉ người đặt (so theo hostId) hoặc Quản trị viên mới thấy nút hủy */}
+            {canCancelBooking(user, b) ? (
+              <Icon name="trash-can-outline" size={22} color={colors.danger} onPress={() => confirmAction('Hủy lịch họp này?', () => removeBooking(b.id), 'Hủy lịch')} />
+            ) : null}
           </Card>
         );
       }) : <Empty icon="calendar-blank" text="Chưa có lịch họp" />}

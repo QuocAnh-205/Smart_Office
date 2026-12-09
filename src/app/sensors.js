@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BarChart, Card, Icon, ProgressBar, Screen, SectionTitle, Segmented } from '../components/ui';
-import { useOffice, useTemp } from '../context/OfficeContext';
+import { useOffice, usePullRefresh, useTemp } from '../context/OfficeContext';
 import { colors } from '../theme';
 
 const SENSORS = [
@@ -17,6 +17,7 @@ export default function Sensors() {
   const { sensors, sensorHistory, connected, settings } = useOffice();
   const { unit, val } = useTemp();
   const [chart, setChart] = useState('temperature');
+  const pull = usePullRefresh();
   // Nhiệt độ hiển thị theo đơn vị đã chọn (ngưỡng đánh giá vẫn tính bằng °C)
   const show = (key, v) => (key === 'temperature' ? val(v) : v);
   const unitOf = (x) => (x.key === 'temperature' ? `°${unit}` : x.unit);
@@ -24,7 +25,7 @@ export default function Sensors() {
   const data = sensorHistory.slice(-8).map((h) => ({ t: h.t, v: show(chart, h[chart]) }));
 
   return (
-    <Screen title="Cảm biến môi trường" subtitle={settings.mockMode ? 'Dữ liệu mô phỏng · cập nhật 5 giây' : connected ? 'Đang nhận dữ liệu từ ESP32' : 'Mất kết nối ESP32'}>
+    <Screen title="Cảm biến môi trường" subtitle={settings.mockMode ? 'Dữ liệu mô phỏng · cập nhật 5 giây' : connected ? 'Đang nhận dữ liệu từ ESP32' : 'Mất kết nối ESP32'} {...pull}>
       <View style={styles.grid}>
         {SENSORS.map((x) => {
           const v = sensors[x.key];

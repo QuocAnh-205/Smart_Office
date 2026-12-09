@@ -1,0 +1,16 @@
+rules_version = '2';
+
+// Security Rules cho bản DEMO đồ án: mọi máy cài app đều đọc/ghi được dữ liệu văn phòng.
+// App chưa dùng Firebase Authentication nên không phân biệt được người gọi ở phía máy chủ;
+// phân quyền vai trò (Admin / Nhân viên / Khách) hiện nằm trong app (src/utils/permissions.js).
+// Triển khai thật: bật Firebase Auth và kiểm tra request.auth + vai trò ở đây.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /offices/{officeId}/{document=**} {
+      allow read, write: if true;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

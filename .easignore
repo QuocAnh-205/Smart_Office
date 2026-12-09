@@ -1,0 +1,50 @@
+# Danh sách file KHÔNG tải lên EAS Build (thay cho .gitignore khi build).
+# Giống .gitignore nhưng KHÔNG bỏ .env, để bản APK có cấu hình Firestore (EXPO_PUBLIC_*).
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# Firebase: khóa dịch vụ của push-server là BÍ MẬT, tuyệt đối không commit
+push-server/.env
+push-server/service-account*.json
+*-firebase-adminsdk-*.json
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# push-server chạy trên laptop, không cần trong bản build
+push-server/

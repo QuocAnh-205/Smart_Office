@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useLocalSearchParams } from 'expo-router';
 import { Button, Card, Chip, Empty, Icon, Input, Screen, SectionTitle } from '../components/ui';
 import { useOffice } from '../context/OfficeContext';
+import { pingServer } from '../services/api';
 import { colors, DEVICE_META } from '../theme';
 import { confirmAction, goBack } from '../utils/helpers';
 
@@ -11,7 +12,7 @@ const GPIO = ['2', '4', '5', '12', '13', '14', '15', '16', '17', '18', '19', '21
 
 export default function AddDevice() {
   const { roomId, id } = useLocalSearchParams();
-  const { rooms, devices, addDevice, editDevice, removeDevice, can } = useOffice();
+  const { rooms, devices, addDevice, editDevice, removeDevice, can, settings, connected, boardInfo } = useOffice();
   const editing = id ? devices.find((d) => d.id === id) : null;
   const [type, setType] = useState(editing?.type || 'light');
   const [name, setName] = useState(editing?.name || '');
@@ -22,13 +23,31 @@ export default function AddDevice() {
   const [scanning, setScanning] = useState(false);
   const [found, setFound] = useState(null);
 
-  const scan = () => {
+  // Kiểm tra mạch ESP32 THẬT theo cấu hình kết nối (không sinh IP ngẫu nhiên):
+  //  - Wi-Fi LAN (HTTP): gọi GET <địa chỉ>/api/status, mạch phải trả lời trong 4 giây
+  //  - MQTT (Wokwi): mạch đang online trên broker (đã nhận status/cảm biến)
+  //  - Chế độ mô phỏng: nói rõ là mô phỏng, không giả vờ đã tìm thấy mạch
+  const scan = async () => {
     setScanning(true);
     setFound(null);
-    setTimeout(() => {
+    try {
+      if (settings.mockMode) {
+        setFound({ ok: false, text: 'Đang bật Chế độ mô phỏng nên không có mạch thật để quét. Tắt mô phỏng trong Cá nhân → Kết nối ESP32.' });
+      } else if (settings.transport === 'http') {
+        const t0 = Date.now();
+        const s = await pingServer(settings.serverUrl);
+        const host = settings.serverUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+        setFound({ ok: true, text: `Tìm thấy ${s.name || 'ESP32'} tại ${host} · ${s.devices?.length ?? 0} thiết bị · ${Date.now() - t0} ms` });
+      } else if (connected) {
+        setFound({ ok: true, text: `${boardInfo || 'ESP32'} đang online qua MQTT (${settings.mqttTopic})` });
+      } else {
+        setFound({ ok: false, text: `Chưa thấy mạch trên MQTT (${settings.mqttTopic}). Kiểm tra mô phỏng Wokwi đã chạy chưa.` });
+      }
+    } catch (e) {
+      setFound({ ok: false, text: `Không có ESP32 trả lời tại ${settings.serverUrl} (${e.name === 'AbortError' ? 'quá 4 giây' : e.message}).` });
+    } finally {
       setScanning(false);
-      setFound({ name: `ESP32-${Math.floor(Math.random() * 9000 + 1000)}`, ip: `192.168.1.${Math.floor(Math.random() * 150 + 100)}` });
-    }, 1800);
+    }
   };
 
   if (!can('device.manage')) {
@@ -54,9 +73,12 @@ export default function AddDevice() {
     <Screen title={editing ? 'Sửa thiết bị' : 'Thêm thiết bị'} subtitle={editing ? `${DEVICE_META[editing.type].label} · ${editing.id}` : 'Kết nối thiết bị mới vào hệ thống'}>
       {editing ? null : (
       <Card style={styles.scan}>
-        {scanning ? <ActivityIndicator size="large" color={colors.primary} /> : <Icon name="wifi-sync" size={40} color={colors.primary} />}
-        <Text style={styles.scanText}>{scanning ? 'Đang quét mạng Wi-Fi nội bộ...' : found ? `Tìm thấy ${found.name} (${found.ip})` : 'Quét tìm module ESP32 trong mạng LAN'}</Text>
-        <Button variant="outline" title={found ? 'Quét lại' : 'Bắt đầu quét'} icon="radar" onPress={scan} disabled={scanning} style={{ alignSelf: 'stretch', marginTop: 12 }} />
+        {scanning ? <ActivityIndicator size="large" color={colors.primary} />
+          : <Icon name={found ? (found.ok ? 'check-network-outline' : 'close-network-outline') : 'wifi-sync'} size={40} color={found && !found.ok ? colors.danger : colors.primary} />}
+        <Text style={[styles.scanText, found && !found.ok && { color: colors.danger }]}>
+          {scanning ? 'Đang kiểm tra kết nối tới ESP32...' : found ? found.text : 'Kiểm tra module ESP32 theo cấu hình kết nối hiện tại'}
+        </Text>
+        <Button variant="outline" title={found ? 'Kiểm tra lại' : 'Kiểm tra kết nối'} icon="radar" onPress={scan} disabled={scanning} style={{ alignSelf: 'stretch', marginTop: 12 }} />
       </Card>
       )}
 

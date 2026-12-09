@@ -28,6 +28,9 @@ const MATRIX = {
   'system.manage': [ROLES.ADMIN],
   'meeting.book': [ROLES.ADMIN, ROLES.STAFF],
   'attendance.manage': [ROLES.ADMIN],
+  'notification.clear': [ROLES.ADMIN, ROLES.STAFF],
+  'history.clear': [ROLES.ADMIN],
+  'meeting.cancelAny': [ROLES.ADMIN],
 };
 
 const REASON = {
@@ -40,6 +43,9 @@ const REASON = {
   'system.manage': 'Chỉ Quản trị viên được thay đổi cấu hình hệ thống.',
   'meeting.book': 'Tài khoản Khách không được đặt phòng họp.',
   'attendance.manage': 'Chỉ Quản trị viên được thao tác chấm công thủ công.',
+  'notification.clear': 'Tài khoản Khách không được xóa cảnh báo an ninh.',
+  'history.clear': 'Chỉ Quản trị viên được xóa lịch sử hoạt động.',
+  'meeting.cancelAny': 'Chỉ người đặt hoặc Quản trị viên được hủy lịch họp này.',
 };
 
 /**

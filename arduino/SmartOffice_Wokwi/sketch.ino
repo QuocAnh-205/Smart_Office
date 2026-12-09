@@ -171,13 +171,42 @@ void publishState(const char* id, const char* key, bool value) {
   mqtt.publish((BASE + "/state/" + id).c_str(), buf);
 }
 
+// Gửi trạng thái THẬT của mọi thiết bị trên mạch lên app (app vuốt để làm mới)
+void publishAllStates() {
+  for (int i = 0; i < N; i++) {
+    Device& d = devices[i];
+    JsonDocument doc;
+    switch (d.kind) {
+      case LOCK_SERVO:
+      case LOCK_LED: doc["locked"] = d.on; break;
+      case DIMMER:   doc["on"] = d.on; doc["brightness"] = d.level; break;
+      case FAN:      doc["on"] = d.on; doc["speed"] = d.level; break;
+      case CURTAIN:  doc["on"] = d.on; doc["position"] = d.level; break;
+      default:       doc["on"] = d.on;
+    }
+    char buf[80];
+    serializeJson(doc, buf);
+    mqtt.publish((BASE + "/state/" + d.id).c_str(), buf);
+  }
+}
+
 // ---------- MQTT ----------
+void publishSensors();  // khai báo trước: định nghĩa ở phần cảm biến bên dưới
+
 void onMessage(char* topic, byte* payload, unsigned int len) {
   String t = String(topic);
   String id = t.substring(t.lastIndexOf('/') + 1);
 
   JsonDocument doc;
   if (deserializeJson(doc, payload, len)) return;
+
+  // App vuốt để làm mới (pull-to-refresh): gửi ngay cảm biến + trạng thái thật của mọi thiết bị
+  if (id == "sync") {
+    publishSensors();
+    publishAllStates();
+    Serial.println("[CMD] sync -> gui lai cam bien + trang thai thiet bi");
+    return;
+  }
 
   // Còi báo động theo lệnh từ app (quy tắc tự động, nút Báo động ở camera...)
   if (id == "buzzer") {
@@ -199,7 +228,11 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   if (doc["locked"].is<bool>())    d->on = doc["locked"];
   if (doc["brightness"].is<int>()) d->level = doc["brightness"];
   if (doc["speed"].is<int>())      d->level = doc["speed"];
-  if (doc["position"].is<int>())   d->level = doc["position"];
+  if (doc["position"].is<int>()) {
+    d->level = doc["position"];
+    // Lệnh chỉ có position > 0 (VD ngữ cảnh cũ) cũng phải mở rèm, nếu không servo vẫn đứng ở 0°
+    if (d->kind == CURTAIN && d->level > 0 && !doc["on"].is<bool>()) d->on = true;
+  }
   apply(*d);
   if (d->kind == LOCK_SERVO) relockAt = 0;  // app điều khiển cửa -> hủy hẹn tự khóa
 

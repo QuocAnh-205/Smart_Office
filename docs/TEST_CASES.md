@@ -111,15 +111,66 @@ Tiền điều kiện chung: mạch Wokwi đang chạy, Serial in `MQTT da ket n
 | CONN-01 | Mạch nối mạng và broker | Bấm ▶ trên Wokwi | Serial: `WiFi OK`, `MQTT da ket noi`; broker nhận `status: online Wokwi-ESP32` | Serial in đúng; broker nhận `online Wokwi-ESP32` | Đạt |
 | CONN-02 | Không báo "Đã kết nối" ảo | Đang ở chế độ Mô phỏng (xanh) → chuyển sang MQTT khi mạch Wokwi đang TẮT | Chấm kết nối chuyển sang chưa kết nối ngay, không xanh | | Chưa chạy |
 | CONN-03 | Chuyển xanh khi mạch online | Tiếp CONN-02, bấm ▶ trên Wokwi | Chấm chuyển xanh khi nhận `status: online` hoặc gói cảm biến | | Chưa chạy |
-| CONN-04 | Phát hiện mạch dừng | Đang xanh, bấm ■ dừng Wokwi | Trong khoảng 20 giây app chuyển sang mất kết nối | | Chưa chạy |
+| CONN-04 | Phát hiện mạch dừng | Đang xanh, bấm ■ dừng Wokwi | Sau khoảng 60–65 giây im lặng app chuyển sang mất kết nối (`BOARD_TIMEOUT` = 60 giây, watchdog kiểm tra mỗi 5 giây; Wokwi chạy chậm hơn thời gian thật nên không dùng ngưỡng ngắn) | | Chưa chạy |
 | CONN-05 | Mạng chặn cổng 8884 | Điện thoại dùng Wi-Fi chặn cổng lạ | App hiện chưa kết nối, tự thử lại mỗi 10 + 3 giây, không treo | | Chưa chạy |
 | CONN-06 | Đồng bộ không dồn gói | Mạch khởi động lại khi app đang mở | Mạch nhận đủ 12 lệnh đồng bộ, mỗi gói cách 80ms, chỉ 1 lượt đồng bộ | Gửi 12 lệnh cách 80ms: Serial nhận đủ 12/12 | Đạt |
 | CONN-07 | Lệnh người dùng trong lúc đồng bộ | Ngay khi mạch online, bấm tắt Đèn trần | Trạng thái cuối trên mạch là đèn tắt (không bị gói đồng bộ cũ ghi đè) | | Chưa chạy |
 | CONN-08 | Trạng thái từ mạch về app | Quẹt thẻ hợp lệ trên Wokwi | App hiện "Cửa chính được mở (từ mạch)", 5 giây sau "đã khóa lại" | | Chưa chạy |
+| CONN-09 | Vuốt để làm mới (MQTT) | Trang chủ, mạch Wokwi đang chạy, vuốt từ trên xuống | Serial Wokwi in `[CMD] sync`; app nhận cảm biến + trạng thái 12 thiết bị, vòng xoay biến mất | | Chưa chạy |
+| CONN-10 | Kiểm tra kết nối khi thêm thiết bị | Tắt Mô phỏng, chế độ HTTP, địa chỉ sai `http://192.168.1.250` → Thêm thiết bị → "Kiểm tra kết nối" | Sau tối đa 4 giây báo "Không có ESP32 trả lời tại ..." (không còn sinh IP ngẫu nhiên) | | Chưa chạy |
+
+## 9. Bảo mật và Auth Guard (SEC)
+
+| Mã | Chức năng | Các bước | Kết quả mong đợi | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| SEC-01 | Mở thẳng URL khi chưa đăng nhập | Đăng xuất → trên web mở `/members`, `/device/door`, `/settings` (điện thoại: `npx uri-scheme open smartoffice://members --android`) | Không thấy nội dung, chuyển ngay về màn Đăng nhập | | Chưa chạy |
+| SEC-02 | Mở thẳng `/reset-password` | Chưa qua OTP, mở `/reset-password` | Bị đưa về Quên mật khẩu (bước nhập email) | | Chưa chạy |
+| SEC-03 | Giả mã OTP qua URL | Mở `/verify-otp?email=admin@office.vn&code=111111`, nhập `111111` | Bị đưa về Quên mật khẩu; mã OTP không nhận qua URL nên không đổi được mật khẩu Admin | | Chưa chạy |
+| SEC-04 | OTP hết hạn | Gửi mã, chờ quá 5 phút, nhập đúng mã | Báo "Mã xác thực đã hết hạn" | | Chưa chạy |
+| SEC-05 | Khách xóa thông báo | Đăng nhập Khách → tab Thông báo | Không có nút xóa tất cả; thông báo an ninh còn nguyên | | Chưa chạy |
+| SEC-06 | Nhân viên / Khách xóa lịch sử | Đăng nhập Nhân viên → Lịch sử | Không có nút xóa lịch sử (chỉ Quản trị viên) | | Chưa chạy |
+| SEC-07 | Hủy lịch họp của người khác | Nhân viên `nhanvien@office.vn` → Đặt phòng họp | Chỉ lịch do mình đặt (theo `hostId`) có nút thùng rác; lịch của Admin không có | | Chưa chạy |
+| SEC-08 | Trùng tên người đặt | Admin đổi tên một tài khoản khác thành "Trần Thị Bình" → đăng nhập tài khoản đó | Vẫn không hủy được lịch của `nhanvien@office.vn` (so theo mã tài khoản, không theo tên) | | Chưa chạy |
+
+## 10. Kỹ thuật đặc thù React Native (RN)
+
+| Mã | Chức năng | Các bước | Kết quả mong đợi | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| RN-01 | FlatList ảo hóa | Lịch sử có 200 sự kiện, cuộn nhanh xuống cuối | Cuộn mượt, không giật; React DevTools chỉ thấy khoảng 15–30 dòng được mount | | Chưa chạy |
+| RN-02 | Pull-to-refresh ở Cảm biến | Màn Cảm biến → vuốt xuống | Hiện vòng xoay, số đo cập nhật; mạch tắt thì báo "Chưa làm mới được" | | Chưa chạy |
+| RN-03 | Bàn phím không che ô nhập | Cài đặt → ô mã PIN; Camera → ô URL; Thành viên → ô mã thẻ RFID; Quên mật khẩu → ô OTP | Ô đang nhập luôn nằm trên bàn phím | | Chưa chạy |
+| RN-04 | Nút Back cứng Android khi đang nhập PIN | Mở khóa cửa → hộp PIN hiện → bấm Back | Hộp PIN đóng, cửa vẫn khóa, không thoát màn hình | | Chưa chạy |
+| RN-05 | Back ở tab chính | Trang chủ → bấm Back 1 lần, rồi 2 lần trong 2 giây | Lần 1 hiện "Nhấn Back lần nữa để thoát"; lần 2 thoát app | | Chưa chạy |
+| RN-06 | Thanh tab trên máy có thanh cử chỉ | Máy Android 10+ / iPhone có Face ID | Thanh tab nổi nằm trên thanh cử chỉ, không bị đè | | Chưa chạy |
+| RN-07 | expo-doctor | `npx expo-doctor` | `20/20 checks passed` | | Chưa chạy |
+
+## 11. Thông báo đẩy FCM qua push-server (PUSH)
+
+Tiền điều kiện chung: APK build bằng EAS (có `google-services.json`), app ở chế độ MQTT, `push-server` đang chạy (`npm start`), đã cho phép thông báo.
+
+| Mã | Chức năng | Các bước | Kết quả mong đợi | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| PUSH-01 | Đăng ký token | Mở app, đăng nhập | Cửa sổ push-server in "Đăng ký máy: <tên người dùng>" | | Chưa chạy |
+| PUSH-02 | Gas khi app đã tắt hẳn | Vuốt tắt app khỏi đa nhiệm → Wokwi kéo biến trở gas > 400 | Điện thoại nhận thông báo "Rò rỉ khí gas" trong vài giây; chạm vào mở tab Thông báo có cảnh báo này | | Chưa chạy |
+| PUSH-03 | Không gửi trùng khi app đang mở | App đang mở → kéo gas > 400 | Chỉ hiện banner trong app; push-server in "các máy đều đang mở app", không có thông báo hệ thống thứ 2 | | Chưa chạy |
+| PUSH-04 | Đăng xuất thì ngừng nhận | Đăng xuất → tắt app → kéo gas > 400 | Không nhận FCM (token đã gỡ, trạng thái online = 0 nhưng không còn đăng ký) | | Chưa chạy |
+| PUSH-05 | Mạch mất kết nối / nhiệt độ cao | App chạy nền → dừng Wokwi (■) hoặc đặt DHT22 ≥ 45 °C | Nhận "Mạch ESP32 mất kết nối" / "Nhiệt độ bất thường"; mở app không bị hiện trùng thông báo cùng loại | | Chưa chạy |
+
+## 12. Đồng bộ đa máy qua Cloud Firestore (SYNC)
+
+Tiền điều kiện chung: đã điền `.env` cấu hình Firebase (xem `docs/FIREBASE.md`), 2 máy cùng `EXPO_PUBLIC_OFFICE_ID`; Cài đặt hiện "Đang đồng bộ realtime".
+
+| Mã | Chức năng | Các bước | Kết quả mong đợi | Kết quả thực tế | Trạng thái |
+|---|---|---|---|---|---|
+| SYNC-01 | Đặt phòng họp realtime | Máy Nhân viên đặt phòng họp | Máy Admin thấy lịch mới trong khoảng 1–2 giây, không cần tải lại | | Chưa chạy |
+| SYNC-02 | Chấm công RFID trên 2 máy | Bấm nút quẹt thẻ trên Wokwi | Cả 2 máy hiện cùng 1 bản ghi chấm công và 1 dòng lịch sử (không nhân đôi) | | Chưa chạy |
+| SYNC-03 | Mất mạng (offline cache) | Tắt Wi-Fi/4G máy Admin → bật đèn, đặt họp → bật mạng lại | Khi offline app vẫn chạy bằng dữ liệu AsyncStorage; có mạng lại thì máy kia nhận thay đổi | | Chưa chạy |
+| SYNC-04 | Thêm thành viên | Admin thêm thành viên mới | Máy kia đăng nhập được bằng tài khoản mới (mật khẩu `123456`) | | Chưa chạy |
+| SYNC-05 | Chưa cấu hình Firebase | Xóa `.env`, chạy lại | Cài đặt hiện "Chưa cấu hình Firebase"; app chạy bình thường, chỉ lưu trên máy | | Chưa chạy |
 
 ---
 
-## 9. Tổng hợp
+## 13. Tổng hợp
 
 | Nhóm | Số ca | Đạt | Chưa chạy |
 |---|---|---|---|
@@ -129,7 +180,12 @@ Tiền điều kiện chung: mạch Wokwi đang chạy, Serial in `MQTT da ket n
 | PIN: Khóa cửa và PIN | 5 | 0 | 5 |
 | AUTO: Cảm biến và tự động hóa | 8 | 1 | 7 |
 | OFF: RFID, chấm công, phòng họp | 8 | 0 | 8 |
-| CONN: Kết nối MQTT | 8 | 2 | 6 |
-| **Tổng** | **64** | **9** | **55** |
+| CONN: Kết nối MQTT | 10 | 2 | 8 |
+| SEC: Bảo mật, Auth Guard | 8 | 0 | 8 |
+| RN: Kỹ thuật React Native | 7 | 0 | 7 |
+| PUSH: Thông báo FCM | 5 | 0 | 5 |
+| SYNC: Đồng bộ Firestore | 5 | 0 | 5 |
+| **Tổng** | **91** | **9** | **82** |
 
 Các ca **Đạt** đã chạy ngày 25/11/2026 trên mạch Wokwi thật, qua broker HiveMQ (lệnh gửi từ máy tính và từ app trên điện thoại).
+Các ca **Chưa chạy** cần chạy trên điện thoại thật / APK rồi điền cột "Kết quả thực tế" và đổi trạng thái; không ghi "Đạt" khi chưa chạy.

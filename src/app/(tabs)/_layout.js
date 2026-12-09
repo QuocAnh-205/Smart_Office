@@ -1,5 +1,7 @@
-import { View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { useCallback, useRef } from 'react';
+import { BackHandler, Platform, ToastAndroid, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import { Icon } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
@@ -25,9 +27,31 @@ const tab = (title, icon, iconActive) => ({
   ),
 });
 
+/**
+ * Nút Back cứng của Android ở các tab chính: nhấn 1 lần hiện nhắc, nhấn lần 2 trong 2 giây mới thoát app
+ * (tránh lỡ tay thoát khi đang điều khiển thiết bị). Chỉ chạy khi nhóm tab đang được hiển thị.
+ */
+function useDoubleBackToExit() {
+  const last = useRef(0);
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const now = Date.now();
+      if (now - last.current < 2000) return false; // để hệ thống thoát app
+      last.current = now;
+      ToastAndroid.show('Nhấn Back lần nữa để thoát', ToastAndroid.SHORT);
+      return true; // đã xử lý, không thoát
+    });
+    return () => sub.remove();
+  }, []));
+}
+
 export default function TabsLayout() {
   const { user, ready } = useAuth();
   const { stats } = useOffice();
+  // Thanh điều hướng cử chỉ (iPhone có Face ID, Android 10+): đẩy thanh tab nổi lên trên nó
+  const insets = useSafeAreaInsets();
+  useDoubleBackToExit();
   if (ready && !user) return <Redirect href="/login" />;
 
   return (
@@ -40,7 +64,7 @@ export default function TabsLayout() {
           position: 'absolute',
           left: 14,
           right: 14,
-          bottom: 14,
+          bottom: 14 + insets.bottom,
           height: 76,
           paddingTop: 8,
           paddingBottom: 14,
