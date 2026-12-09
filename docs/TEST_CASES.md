@@ -67,6 +67,7 @@ Tiền điều kiện chung: mạch Wokwi đang chạy, Serial in `MQTT da ket n
 | DEV-06 | Điều hòa | Bật Điều hòa phòng họp (d7) | | LED "DH hop" sáng | | Chưa chạy |
 | DEV-07 | Servo và PWM chạy đồng thời | Đặt d1 = 30%, d5 số 3, d6 số 1, đồng thời đổi d10 và d12 | | Servo quay đúng, các LED PWM vẫn giữ đúng độ sáng (không xung đột timer) | Cả 5 kênh đúng sau 12 lệnh liên tiếp | Đạt |
 | DEV-08 | Khách xem trạng thái | Đăng nhập Khách, mở Đèn trần | | Thấy trạng thái thật, nút điều khiển bị khóa | | Chưa chạy |
+| DEV-09 | Chỉnh độ sáng đèn d2–d4 | Gửi `cmd/d2` `{"on":true,"brightness":100}` rồi `{"brightness":5}` (đúng gói app gửi khi kéo thanh độ sáng Đèn bàn) | 100% → 5% | LED "Den ban" sáng mạnh rồi mờ đi; Serial in `d2 (Den ban) -> 100%` / `-> 5%` | Đúng như mong đợi. Wokwi báo độ sáng LED: d2 5% = 34, d4 70% = 88, d1 80% = 92, d3 100% = 100 (10/12/2026) | Đạt |
 
 ## 5. Khóa cửa và mã PIN (PIN)
 
@@ -90,6 +91,8 @@ Tiền điều kiện chung: mạch Wokwi đang chạy, Serial in `MQTT da ket n
 | AUTO-06 | Ngữ cảnh | Tạo ngữ cảnh "Tan làm" (tắt đèn, khóa cửa) → chạy | | Các thiết bị đổi đúng; cửa yêu cầu PIN | | Chưa chạy |
 | AUTO-07 | Ngữ cảnh rỗng | Tạo ngữ cảnh không chọn hành động | | Báo "Chọn ít nhất một hành động" | | Chưa chạy |
 | AUTO-08 | Cửa tủ đông mở quá 60 giây | Trên Wokwi gạt công tắc "Cua tu dong" sang mở, chờ > 60 giây | | App cảnh báo nguy hiểm, mạch kêu còi | | Chưa chạy |
+| AUTO-09 | Báo cháy tại mạch | Trên Wokwi bấm DHT22, kéo nhiệt độ lên ≥ 45°C, sau đó hạ về < 42°C | 53,3°C → 28,8°C | Còi kêu, LCD dòng 2 "!! BAO CHAY !!"; hạ nhiệt thì còi tắt | Serial `Nhiet do 53.3C >= 45C -> BAO CHAY`, còi kêu, LCD đúng; hạ về 28,8°C thì `het bao chay`, còi tắt, LCD về "MQTT: OK" (10/12/2026) | Đạt |
+| AUTO-10 | Báo cháy trên app | App kết nối Wokwi, kéo DHT22 lên ≥ 45°C | 50°C | App hiện cảnh báo đỏ "Nhiệt độ bất thường", lịch sử có dòng "Báo cháy"; chỉ báo 1 lần đến khi nhiệt độ < 42°C | | Chưa chạy |
 
 ## 7. RFID, chấm công, phòng họp (OFF)
 
@@ -130,7 +133,7 @@ Tiền điều kiện chung: mạch Wokwi đang chạy, Serial in `MQTT da ket n
 | SEC-05 | Khách xóa thông báo | Đăng nhập Khách → tab Thông báo | Không có nút xóa tất cả; thông báo an ninh còn nguyên | | Chưa chạy |
 | SEC-06 | Nhân viên / Khách xóa lịch sử | Đăng nhập Nhân viên → Lịch sử | Không có nút xóa lịch sử (chỉ Quản trị viên) | | Chưa chạy |
 | SEC-07 | Hủy lịch họp của người khác | Nhân viên `nhanvien@office.vn` → Đặt phòng họp | Chỉ lịch do mình đặt (theo `hostId`) có nút thùng rác; lịch của Admin không có | | Chưa chạy |
-| SEC-08 | Trùng tên người đặt | Admin đổi tên một tài khoản khác thành "Trần Thị Bình" → đăng nhập tài khoản đó | Vẫn không hủy được lịch của `nhanvien@office.vn` (so theo mã tài khoản, không theo tên) | | Chưa chạy |
+| SEC-08 | Trùng tên người đặt | Admin đổi tên một tài khoản khác thành "Nguyễn Quốc Anh" → đăng nhập tài khoản đó | Vẫn không hủy được lịch của `nhanvien@office.vn` (so theo mã tài khoản, không theo tên) | | Chưa chạy |
 
 ## 10. Kỹ thuật đặc thù React Native (RN)
 
@@ -167,6 +170,8 @@ Tiền điều kiện chung: đã điền `.env` cấu hình Firebase (xem `docs
 | SYNC-03 | Mất mạng (offline cache) | Tắt Wi-Fi/4G máy Admin → bật đèn, đặt họp → bật mạng lại | Khi offline app vẫn chạy bằng dữ liệu AsyncStorage; có mạng lại thì máy kia nhận thay đổi | | Chưa chạy |
 | SYNC-04 | Thêm thành viên | Admin thêm thành viên mới | Máy kia đăng nhập được bằng tài khoản mới (mật khẩu `123456`) | | Chưa chạy |
 | SYNC-05 | Chưa cấu hình Firebase | Xóa `.env`, chạy lại | Cài đặt hiện "Chưa cấu hình Firebase"; app chạy bình thường, chỉ lưu trên máy | | Chưa chạy |
+| SYNC-06 | Trạng thái thiết bị realtime | Máy A (Admin) và máy B (Nhân viên) mở app; máy A tắt rồi bật lại "Đèn trần chính" | Máy B đổi số thiết bị đang bật theo, không cần tải lại | Máy B đổi 7/14 → 6/14 → 7/14, mỗi lần dưới 4 giây (2 tab web khác nguồn `localhost` / `127.0.0.1`, ngày 10/12/2026) | Đạt |
+| SYNC-07 | Firestore Rules chặn ngoài phạm vi | Dùng Firebase JS SDK ghi vào `offices/so-8f3k2q/data/_ping`, rồi ghi vào một collection khác | Ghi/đọc trong `offices/...` được; ghi chỗ khác bị từ chối | Ghi/đọc `offices/...` thành công; chỗ khác trả `permission-denied` (10/12/2026) | Đạt |
 
 ---
 
@@ -176,16 +181,16 @@ Tiền điều kiện chung: đã điền `.env` cấu hình Firebase (xem `docs
 |---|---|---|---|
 | AUTH: Xác thực | 17 | 0 | 17 |
 | ROLE: Phân quyền | 10 | 0 | 10 |
-| DEV: Điều khiển thiết bị | 8 | 6 | 2 |
+| DEV: Điều khiển thiết bị | 9 | 7 | 2 |
 | PIN: Khóa cửa và PIN | 5 | 0 | 5 |
-| AUTO: Cảm biến và tự động hóa | 8 | 1 | 7 |
+| AUTO: Cảm biến và tự động hóa | 10 | 2 | 8 |
 | OFF: RFID, chấm công, phòng họp | 8 | 0 | 8 |
 | CONN: Kết nối MQTT | 10 | 2 | 8 |
 | SEC: Bảo mật, Auth Guard | 8 | 0 | 8 |
 | RN: Kỹ thuật React Native | 7 | 0 | 7 |
 | PUSH: Thông báo FCM | 5 | 0 | 5 |
-| SYNC: Đồng bộ Firestore | 5 | 0 | 5 |
-| **Tổng** | **91** | **9** | **82** |
+| SYNC: Đồng bộ Firestore | 7 | 2 | 5 |
+| **Tổng** | **96** | **13** | **83** |
 
-Các ca **Đạt** đã chạy ngày 25/11/2026 trên mạch Wokwi thật, qua broker HiveMQ (lệnh gửi từ máy tính và từ app trên điện thoại).
+Các ca **Đạt** đã chạy ngày 25/11/2026 trên mạch Wokwi thật, qua broker HiveMQ (lệnh gửi từ máy tính và từ app trên điện thoại). DEV-09, AUTO-09, SYNC-06 và SYNC-07 chạy ngày 10/12/2026 trên project Firebase `smart-office-c5f7f`.
 Các ca **Chưa chạy** cần chạy trên điện thoại thật / APK rồi điền cột "Kết quả thực tế" và đổi trạng thái; không ghi "Đạt" khi chưa chạy.
